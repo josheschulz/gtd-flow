@@ -1,8 +1,9 @@
 import { App, PluginSettingTab, Setting, SettingDefinitionItem, SettingGroupItem } from "obsidian";
 import type GtdFlowPlugin from "./main";
-import { Perspective, DEFAULT_PERSPECTIVES } from "./perspectives";
+import { Perspective, SomedayMode, somedayModeOf } from "./perspectives";
 import { InsertPosition } from "./insertLine";
 import { explorerStyles } from "./projectColors";
+import type { GtdSettings } from "./settingsData";
 
 export interface GtdSettings {
   projectsFolder: string;
@@ -154,10 +155,7 @@ export class GtdSettingTab extends PluginSettingTab {
           {
             name: "Add perspective",
             action: () => {
-              p.settings.perspectives.push({
-                name: "New perspective", availableOnly: true, flagged: false,
-                tag: "", project: "", dueWithin: 0, groupBy: "project",
-              });
+              p.settings.perspectives.push(this.newPerspective());
               void p.saveSettings().then(() => this.refresh());
             },
           },
@@ -192,6 +190,29 @@ export class GtdSettingTab extends PluginSettingTab {
     s[key] = value;
     await this.plugin.saveSettings();
     if (key === "inboxScope") this.refresh(); // show/hide the mode's own settings
+  }
+
+  // `want`, suffixed until it collides with no perspective other than `self`
+  private uniqueName(want: string, self?: Perspective): string {
+    const taken = new Set(
+      this.plugin.settings.perspectives.filter((p) => p !== self).map((p) => p.name)
+    );
+    let name = want;
+    for (let n = 2; taken.has(name); n++) name = `${want} ${n}`;
+    return name;
+  }
+
+  // a blank perspective with a name not already taken (the view selects by name)
+  private newPerspective(): Perspective {
+    return {
+      name: this.uniqueName("New perspective"),
+      availableOnly: true,
+      flagged: false,
+      tag: "",
+      project: "",
+      dueWithin: 0,
+      groupBy: "project",
+    };
   }
 
   // re-render whichever settings surface is active (1.13 definitions or display)
@@ -519,15 +540,7 @@ export class GtdSettingTab extends PluginSettingTab {
     this.plugin.settings.perspectives.forEach((p, i) => this.renderPerspective(containerEl, p, i));
     new Setting(containerEl).addButton((b) =>
       b.setButtonText("Add perspective").onClick(async () => {
-        this.plugin.settings.perspectives.push({
-          name: "New perspective",
-          availableOnly: true,
-          flagged: false,
-          tag: "",
-          project: "",
-          dueWithin: 0,
-          groupBy: "project",
-        });
+        this.plugin.settings.perspectives.push(this.newPerspective());
         await this.plugin.saveSettings();
         this.refresh();
       })
@@ -544,9 +557,26 @@ export class GtdSettingTab extends PluginSettingTab {
   private configurePerspective(s: Setting, p: Perspective, i: number) {
     const save = async () => this.plugin.saveSettings();
     s.setClass("gtd-perspective-setting");
-    s.addText((t) => t.setPlaceholder("Name").setValue(p.name).onChange(async (v) => { p.name = v; await save(); }));
+    s.addText((t) => {
+      t.setPlaceholder("Name").setValue(p.name);
+      // the view selects by name, so a duplicate would be unreachable and would
+      // share the other's saved manual order; suffix it once editing settles
+      t.inputEl.addEventListener("blur", () => {
+        const unique = this.uniqueName(t.inputEl.value.trim() || "Perspective", p);
+        if (unique !== p.name) {
+          p.name = unique;
+          t.setValue(unique);
+          void save().then(() => this.refresh());
+        }
+      });
+      t.onChange(async (v) => {
+        p.name = v;
+        await save();
+      });
+    });
     s.addText((t) => t.setPlaceholder("#tag filter").setValue(p.tag).onChange(async (v) => { p.tag = v.replace(/^#/, ""); await save(); }));
     s.addText((t) => t.setPlaceholder("Project filter").setValue(p.project).onChange(async (v) => { p.project = v; await save(); }));
+    s.addText((t) => t.setPlaceholder("Folder filter").setValue(p.folder ?? "").onChange(async (v) => { p.folder = v.trim(); await save(); }));
     s.addText((t) => {
       t.setPlaceholder("Due ≤ days").setValue(p.dueWithin ? String(p.dueWithin) : "").onChange(async (v) => {
         const n = parseInt(v, 10);
@@ -567,11 +597,39 @@ export class GtdSettingTab extends PluginSettingTab {
     toggle("avail", () => p.availableOnly, (v) => (p.availableOnly = v));
     toggle("flag", () => p.flagged, (v) => (p.flagged = v));
     toggle("important", () => p.important ?? false, (v) => (p.important = v));
-    toggle("someday", () => p.someday ?? false, (v) => (p.someday = v));
+    s.controlEl.createSpan({ cls: "gtd-toggle-label", text: "someday" });
+    s.addDropdown((d) =>
+      d
+        .addOption("exclude", "exclude")
+        .addOption("include", "include")
+        .addOption("only", "only")
+        .setValue(somedayModeOf(p))
+        .onChange(async (v) => {
+          p.somedayMode = v as SomedayMode;
+          delete p.someday; // legacy field no longer consulted once set explicitly
+          await save();
+        })
+    );
     toggle("done", () => p.done ?? false, (v) => (p.done = v));
+    // the view's dropdown follows this array, so swapping neighbours reorders it
+    const list = this.plugin.settings.perspectives;
+    const move = (to: number) => {
+      [list[i], list[to]] = [list[to], list[i]];
+      void save().then(() => this.refresh());
+    };
+    s.addExtraButton((b) =>
+      b.setIcon("arrow-up").setTooltip("Move up").setDisabled(i === 0).onClick(() => move(i - 1))
+    );
+    s.addExtraButton((b) =>
+      b
+        .setIcon("arrow-down")
+        .setTooltip("Move down")
+        .setDisabled(i === list.length - 1)
+        .onClick(() => move(i + 1))
+    );
     s.addExtraButton((b) =>
       b.setIcon("trash").setTooltip("Delete perspective").onClick(async () => {
-        this.plugin.settings.perspectives.splice(i, 1);
+        list.splice(i, 1);
         await save();
         this.refresh();
       })

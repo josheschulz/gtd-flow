@@ -566,4 +566,14 @@ li.task-list-item.gtd-ln-someday {
 .gtd-due.gtd-due-inferred {
   font-style: italic;
   opacity: 0.75;
+
+.gtd-archive-warning {
+  margin-bottom: var(--size-4-2);
+  color: var(--text-muted);
+}
+
+.gtd-archive-list {
+  margin: 0 0 var(--size-4-3) var(--size-4-4);
+  max-height: 180px;
+  overflow-y: auto;
 }

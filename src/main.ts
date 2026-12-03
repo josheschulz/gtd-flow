@@ -18,6 +18,7 @@ import { projectNotes, taskContainers } from "./selectors";
 import { ensureTodayNote, templatesFolder } from "./dailyNote";
 import { toggleTagLine, checkboxCharOf } from "./taskWrite";
 import { attentionReason } from "./stalled";
+import { ArchiveProjectModal } from "./archiveProjectModal";
 import { completeTask, setTaskState } from "./completeTask";
 import { checkboxClickAction } from "./clickCycle";
 import { ReasonModal } from "./reasonModal";
@@ -316,6 +317,34 @@ export default class GtdFlowPlugin extends Plugin {
 
   // complete the project and move its hub and every member note to the archive;
   // `file` may be the hub or any member
+  // tasks that would be buried by archiving (dropped ones already count as done)
+  openTasksOf(path: string): Task[] {
+    return this.index.get(path)?.tasks.filter((t) => !t.done) ?? [];
+  }
+
+  // archive, but warn first when unfinished tasks would disappear with the project
+  archiveProjectWithPrompt(file: TFile) {
+    const open = this.openTasksOf(file.path);
+    if (open.length === 0) {
+      void this.archiveProject(file);
+      return;
+    }
+    const project = this.index.get(file.path);
+    new ArchiveProjectModal(this.app, project?.name ?? file.basename, open, (choice) => {
+      if (choice === "cancel") return;
+      void (async () => {
+        if (choice === "drop") {
+          // drop in reverse order so earlier line numbers stay valid
+          for (const t of [...open].reverse()) {
+            await setTaskState(this.app, file.path, t, "dropped", "project archived");
+          }
+        }
+        await this.archiveProject(file);
+      })();
+    }).open();
+  }
+
+  // close the project, then file it away
   async archiveProject(file: TFile) {
     const project = this.index.get(file.path);
     const hub = project ? this.app.vault.getFileByPath(project.path) : file;
@@ -326,6 +355,12 @@ export default class GtdFlowPlugin extends Plugin {
     await this.app.fileManager.processFrontMatter(hub, (fm: Record<string, unknown>) => {
       if (fm["status"] !== "dropped") fm["status"] = "completed";
     });
+    await this.moveToArchive(file);
+    new Notice(`Archived project: ${file.basename}`);
+  }
+
+  // move a note into the archive folder, creating it on demand; status untouched
+  async moveToArchive(file: TFile) {
     const folder = normalizePath(this.settings.archiveFolder);
     if (!this.app.vault.getFolderByPath(folder)) await this.app.vault.createFolder(folder);
     const skipped: string[] = [];
@@ -343,6 +378,7 @@ export default class GtdFlowPlugin extends Plugin {
     const extra = movedMembers ? ` and ${movedMembers} member note(s)` : "";
     new Notice(`Archived project: ${hub.basename}${extra}`);
     if (skipped.length) new Notice(`Not moved, a note with the same name is already archived: ${skipped.join(", ")}`);
+
   }
 
   // native notification for due/overdue tasks; only fires for items not yet
