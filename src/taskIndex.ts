@@ -1,80 +1,161 @@
-import { App, TFile, Events } from "obsidian";
-import { Project, Task } from "./types";
-import { parseProject, parseTaskLine } from "./parser";
+import { App, CachedMetadata, TFile, Events, getLinkpath } from "obsidian";
+import { Project } from "./types";
+import { applyFileDate, parseNoteTasks, parseProject } from "./parser";
+import { assemble, BrokenLink, NoteRecord } from "./projectAssembly";
+
+// What the index covers. "vault": every note outside the ignored folders —
+// project notes are projects, any other note with tasks is an inbox.
+// "single": the projects folder plus one configured inbox note.
+// In both modes a note anywhere in scope can join a project as a member by
+// linking to its hub in `project:` frontmatter.
+export interface IndexScope {
+  mode: "vault" | "single";
+  projectsFolder: string;
+  inboxNote: string;
+  ignoredFolders: string[];
+  inferDueFromFileName: boolean;
+}
+
+const MEMBER_KEY = "project";
+
+function inFolder(path: string, folder: string): boolean {
+  return !!folder && path.startsWith(folder + "/");
+}
+
+// the `project:` value of a note: a frontmatter link (explicit), or plain text
+// that may still name a hub
+export function memberLink(cache: CachedMetadata | null): { link: string; explicit: boolean } | null {
+  const fl = cache?.frontmatterLinks?.find((l) => l.key === MEMBER_KEY);
+  if (fl) return { link: getLinkpath(fl.link), explicit: true };
+  const v = cache?.frontmatter?.[MEMBER_KEY];
+  return typeof v === "string" && v.trim() ? { link: v.trim(), explicit: false } : null;
+}
 
 // In-memory project index; markdown stays the source of truth
 export class TaskIndex extends Events {
-  // single source of truth: real project notes plus the inbox, held as a
-  // synthesized "Inbox" project under its own path. get()/all() hide the inbox
-  // so project-note logic is unaffected; selectors decide per-surface inclusion.
+  // per-note records, joined into projects by assemble() after every change:
+  // hubs gain their members' tasks, everything else with tasks is an inbox
+  // note (kind "inbox"). get() hides inbox notes so project-note logic is
+  // unaffected; selectors decide per-surface inclusion.
+  private notes = new Map<string, NoteRecord>();
   private projects = new Map<string, Project>();
+  private hubOf = new Map<string, string>();
+  private broken: BrokenLink[] = [];
 
   constructor(
     private app: App,
-    private folder: () => string,
-    private inboxPath: () => string
+    private scope: () => IndexScope
   ) {
     super();
   }
 
-  // raw set of every indexed container (real projects + the inbox pseudo-
-  // project); use the selectors in selectors.ts to pick per surface
+  // raw set of every indexed container (projects + inbox notes); use the
+  // selectors in selectors.ts to pick per surface
   snapshot(): Project[] {
     return [...this.projects.values()];
   }
 
-  // the configured inbox note path, so selectors can identify the inbox entry
-  inboxNotePath(): string {
-    return this.inboxPath();
+  // the project a note belongs to: its hub, or the project it's a member of
+  // (inbox notes aren't projects)
+  get(path: string): Project | undefined {
+    const p = this.projects.get(this.hubOf.get(path) ?? path);
+    return p?.kind === "inbox" ? undefined : p;
   }
 
-  get(path: string): Project | undefined {
-    if (path === this.inboxPath()) return undefined; // inbox isn't a project note
-    return this.projects.get(path);
+  // any indexed note: a project hub, a member, or an inbox note
+  has(path: string): boolean {
+    return this.projects.has(path) || this.hubOf.has(path);
+  }
+
+  // member notes whose `project:` link doesn't reach a project
+  brokenLinks(): BrokenLink[] {
+    return this.broken;
+  }
+
+  // whether a note at this path falls inside the index's scope, whether or
+  // not it holds tasks yet
+  covers(path: string): boolean {
+    const scope = this.scope();
+    return this.pathInScope(path, scope) || this.singleModeMember(path, this.app.metadataCache.getCache(path), scope);
   }
 
   async rebuild(): Promise<void> {
-    this.projects.clear();
-    const files = this.app.vault.getMarkdownFiles().filter((f) => this.inScope(f));
-    await Promise.all(files.map((f) => this.indexFile(f)));
+    this.notes.clear();
+    const scope = this.scope();
+    const files = this.app.vault.getMarkdownFiles().filter((f) => this.inScope(f, scope));
+    await Promise.all(files.map((f) => this.indexFile(f, scope)));
+    this.reassemble();
     this.trigger("changed");
   }
 
   async update(file: TFile): Promise<void> {
-    if (!this.inScope(file)) return;
-    await this.indexFile(file);
+    const scope = this.scope();
+    // a note can also leave the scope (e.g. drop its `project:` link in single mode)
+    const changed = this.inScope(file, scope) ? await this.indexFile(file, scope) : this.notes.delete(file.path);
+    // only re-render when the index actually changed: in vault mode most
+    // edits land in notes without tasks
+    if (!changed) return;
+    this.reassemble();
     this.trigger("changed");
   }
 
   remove(path: string): void {
-    if (this.projects.delete(path)) this.trigger("changed");
+    if (!this.notes.delete(path)) return;
+    this.reassemble();
+    this.trigger("changed");
   }
 
-  private inScope(file: TFile): boolean {
+  private reassemble() {
+    const a = assemble(this.notes, (link, from) => this.app.metadataCache.getFirstLinkpathDest(link, from)?.path ?? null);
+    this.projects = a.projects;
+    this.hubOf = a.hubOf;
+    this.broken = a.broken;
+  }
+
+  private inScope(file: TFile, scope: IndexScope): boolean {
     if (file.extension !== "md") return false;
-    return file.path.startsWith(this.folder() + "/") || file.path === this.inboxPath();
+    return this.pathInScope(file.path, scope) || this.singleModeMember(file.path, this.app.metadataCache.getFileCache(file), scope);
   }
 
-  private async indexFile(file: TFile): Promise<void> {
-    const content = await this.app.vault.cachedRead(file);
-    if (file.path === this.inboxPath()) {
-      const tasks: Task[] = [];
-      content.split("\n").forEach((line, i) => {
-        const t = parseTaskLine(line, i);
-        if (t) tasks.push(t);
-      });
-      this.projects.set(file.path, {
-        path: file.path,
-        name: "Inbox",
-        status: "active",
-        flow: "parallel",
-        tasks,
-      });
-      return;
+  // single mode only indexes the projects folder and inbox, plus member notes
+  // anywhere outside the ignored folders (the archive among them)
+  private singleModeMember(path: string, cache: CachedMetadata | null, scope: IndexScope): boolean {
+    if (scope.mode !== "single" || scope.ignoredFolders.some((f) => inFolder(path, f))) return false;
+    return !!memberLink(cache);
+  }
+
+  private pathInScope(path: string, scope: IndexScope): boolean {
+    if (scope.mode === "single") {
+      return inFolder(path, scope.projectsFolder) || path === scope.inboxNote;
     }
-    const fm = this.app.metadataCache.getFileCache(file)?.frontmatter;
-    const project = parseProject(file.path, content, fm);
-    if (project) this.projects.set(file.path, project);
-    else this.projects.delete(file.path);
+    return !scope.ignoredFolders.some((f) => inFolder(path, f));
+  }
+
+  // (re)record one note; returns whether anything changed
+  private async indexFile(file: TFile, scope: IndexScope): Promise<boolean> {
+    const cache = this.app.metadataCache.getFileCache(file);
+    if (inFolder(file.path, scope.projectsFolder)) {
+      const content = await this.app.vault.cachedRead(file);
+      const project = parseProject(file.path, content, cache?.frontmatter);
+      if (project) {
+        if (scope.inferDueFromFileName) project.tasks = project.tasks.map((t) => applyFileDate(t, file.path));
+        this.notes.set(file.path, { kind: "project", project });
+        return true;
+      }
+    }
+    const member = memberLink(cache);
+    // skip notes the metadata cache says hold no tasks, without reading them
+    // (members are kept even without tasks: they still belong to the project)
+    const hasTasks = !cache || !!cache.listItems?.some((li) => li.task !== undefined);
+    let tasks = hasTasks ? parseNoteTasks(file.path, await this.app.vault.cachedRead(file)) : [];
+    if (scope.inferDueFromFileName) tasks = tasks.map((t) => applyFileDate(t, file.path));
+    const isInbox = scope.mode === "vault" || file.path === scope.inboxNote;
+    if (member) {
+      this.notes.set(file.path, { kind: "member", name: file.basename, ...member, fallbackInbox: isInbox, tasks });
+      return true;
+    }
+    if (!isInbox || tasks.length === 0) return this.notes.delete(file.path);
+    this.notes.set(file.path, { kind: "inbox", name: scope.mode === "single" ? "Inbox" : file.basename, tasks });
+    return true;
   }
 }

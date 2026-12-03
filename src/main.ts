@@ -1,6 +1,7 @@
 import { MarkdownView, Plugin, TFile, normalizePath, Notice, WorkspaceLeaf, setIcon } from "obsidian";
 import { GtdSettings, DEFAULT_SETTINGS, GtdSettingTab } from "./settings";
-import { TaskIndex } from "./taskIndex";
+import { TaskIndex, memberLink } from "./taskIndex";
+import { assemble, NoteRecord } from "./projectAssembly";
 import { NextActionsView, NEXT_ACTIONS_VIEW } from "./nextActionsView";
 import { ForecastView, FORECAST_VIEW } from "./forecastView";
 import { ReviewView, REVIEW_VIEW } from "./reviewView";
@@ -9,10 +10,12 @@ import { TimelineView, TIMELINE_VIEW } from "./timelineView";
 import { archiveDoneTasks } from "./archive";
 import { dueOrOverdue, setSomedayTag } from "./engine";
 import { insertTaskLine } from "./insertLine";
+import { moveTask } from "./moveTask";
 import { todayISO } from "./dates";
-import { parseTaskLine, parseProject } from "./parser";
+import { parseTaskLine, parseProject, parseNoteTasks, applyFileDate, setSystemTags, labelOf } from "./parser";
 import type { Task, Project } from "./types";
 import { projectNotes, taskContainers } from "./selectors";
+import { ensureTodayNote, templatesFolder } from "./dailyNote";
 import { toggleTagLine, checkboxCharOf } from "./taskWrite";
 import { attentionReason } from "./stalled";
 import { ArchiveProjectModal } from "./archiveProjectModal";
@@ -35,14 +38,17 @@ export default class GtdFlowPlugin extends Plugin {
   async onload() {
     await this.loadSettings();
     setSomedayTag(this.settings.somedayTag);
+    setSystemTags([this.settings.flagTag, this.settings.importantTag, this.settings.somedayTag]);
     this.pruneStaleOrders();
     this.addSettingTab(new GtdSettingTab(this.app, this));
 
-    this.index = new TaskIndex(
-      this.app,
-      () => this.settings.projectsFolder,
-      () => normalizePath(this.settings.inboxNote)
-    );
+    this.index = new TaskIndex(this.app, () => ({
+      mode: this.settings.inboxScope,
+      projectsFolder: normalizePath(this.settings.projectsFolder),
+      inboxNote: normalizePath(this.settings.inboxNote),
+      ignoredFolders: this.ignoredFolders(),
+      inferDueFromFileName: this.settings.inferDueFromFileName,
+    }));
 
     if (typeof Notification !== "undefined" && Notification.permission === "default") {
       void Notification.requestPermission();
@@ -117,31 +123,67 @@ export default class GtdFlowPlugin extends Plugin {
     return { marked, cleared };
   }
 
-  // real project notes only (inbox excluded)
+  // real project notes only (inbox notes excluded)
   projectNotes(): Project[] {
-    return projectNotes(this.index.snapshot(), this.index.inboxNotePath());
+    return projectNotes(this.index.snapshot());
   }
 
-  // projects to search in a done query: the live index, plus archived project
-  // notes read on demand (they live outside the indexed projects folder)
+  // folders never indexed in vault mode: the user's list, the archive (archived
+  // projects would otherwise come back as inbox notes) and the core templates folder
+  ignoredFolders(): string[] {
+    return [...this.settings.ignoredFolders, this.settings.archiveFolder, templatesFolder(this.app)]
+      .map((f) => f.trim())
+      .filter(Boolean)
+      .map((f) => normalizePath(f));
+  }
+
+  // projects to search in a done query: the live index, plus archived projects
+  // read on demand (they live outside the index), joined with their archived members
   async projectsForQuery(includeArchived: boolean): Promise<Project[]> {
     const projects = this.projectNotes();
     if (!includeArchived) return projects;
     const folder = normalizePath(this.settings.archiveFolder);
-    const extra: Project[] = [];
+    const notes = new Map<string, NoteRecord>();
     for (const f of this.app.vault.getMarkdownFiles()) {
       if (!f.path.startsWith(folder + "/")) continue;
-      if (this.index.get(f.path)) continue; // already indexed
-      const fm = this.app.metadataCache.getFileCache(f)?.frontmatter;
-      const p = parseProject(f.path, await this.app.vault.cachedRead(f), fm);
-      if (p) extra.push(p);
+      if (this.index.has(f.path)) continue; // already indexed
+      const cache = this.app.metadataCache.getFileCache(f);
+      const content = await this.app.vault.cachedRead(f);
+      const p = parseProject(f.path, content, cache?.frontmatter);
+      const member = memberLink(cache);
+      if (p) notes.set(f.path, { kind: "project", project: p });
+      else if (member) {
+        notes.set(f.path, { kind: "member", name: f.basename, ...member, fallbackInbox: false, tasks: parseNoteTasks(f.path, content) });
+      }
     }
-    return [...projects, ...extra];
+    const archived = assemble(notes, (link, from) => this.app.metadataCache.getFirstLinkpathDest(link, from)?.path ?? null);
+    return [...projects, ...archived.projects.values()];
   }
 
-  // a note whose tasks GTD Flow manages: a project note or the configured inbox
+  // a note whose checkboxes and task menu GTD Flow manages: project notes only.
+  // Inbox notes keep plain Obsidian checkboxes until their tasks are triaged.
   noteInScope(path: string): boolean {
-    return !!this.index.get(path) || path === normalizePath(this.settings.inboxNote);
+    return !!this.index.get(path);
+  }
+
+  // move a task into a project. Triaging out of an inbox note in every-note
+  // mode leaves a link behind, so meeting/daily notes keep their context.
+  moveTaskTo(fromPath: string, task: Task, toPath: string): Promise<boolean> {
+    const leaveLink = this.settings.inboxScope === "vault" && !this.index.get(fromPath);
+    return moveTask(this.app, fromPath, task, toPath, this.settings.insertPosition, leaveLink);
+  }
+
+  // the text views show for a task, per the "Keep tags in task text" setting
+  taskLabel(task: Task): string {
+    return labelOf(task, this.settings.inlineTags);
+  }
+
+  // a task parsed from a line in a note, with the due date the index would
+  // infer from the note's name, so in-note actions match the views
+  taskFromLine(path: string, raw: string, lineNo: number): Task | null {
+    const task = parseTaskLine(raw, lineNo);
+    if (!task) return null;
+    return this.settings.inferDueFromFileName ? applyFileDate({ ...task, path }, path) : { ...task, path };
   }
 
   // decide and perform what a checkbox click does on a source line; returns true
@@ -151,7 +193,7 @@ export default class GtdFlowPlugin extends Plugin {
     if (char === null) return false;
     const action = checkboxClickAction(char, this.settings.clickCycles);
     if (action === "none") return false;
-    const task = parseTaskLine(rawLine, lineNo);
+    const task = this.taskFromLine(path, rawLine, lineNo);
     if (!task) return false;
     if (action === "in-progress") void setTaskState(this.app, path, task, "in-progress");
     else void completeTask(this.app, path, task);
@@ -210,9 +252,9 @@ export default class GtdFlowPlugin extends Plugin {
     const project = this.index.get(file.path);
     if (!project) return;
     const today = todayISO();
-    let inner = statusBlockText(project, today);
+    let inner = statusBlockText(project, today, this.settings.inlineTags);
     if (this.settings.statusBlockChart) {
-      const chart = projectGanttSource(project, today);
+      const chart = projectGanttSource(project, today, this.settings.inlineTags);
       if (chart) inner += "\n\n```mermaid\n" + chart + "\n```";
     }
     await this.app.vault.process(file, (content) => {
@@ -235,6 +277,15 @@ export default class GtdFlowPlugin extends Plugin {
       await this.app.fileManager.renameFile(file, `${folder}/${file.name}`);
     }
     new Notice(`${file.basename} is now a project`);
+  }
+
+  // where quick captures land: today's daily note, or the single inbox note
+  async ensureCaptureFile(): Promise<TFile> {
+    return this.settings.inboxScope === "vault" ? ensureTodayNote(this.app) : this.ensureInboxFile();
+  }
+
+  captureLabel(): string {
+    return this.settings.inboxScope === "vault" ? "Today's daily note" : "Inbox";
   }
 
   async ensureInboxFile(): Promise<TFile> {
@@ -264,6 +315,8 @@ export default class GtdFlowPlugin extends Plugin {
     return moved;
   }
 
+  // complete the project and move its hub and every member note to the archive;
+  // `file` may be the hub or any member
   // tasks that would be buried by archiving (dropped ones already count as done)
   openTasksOf(path: string): Task[] {
     return this.index.get(path)?.tasks.filter((t) => !t.done) ?? [];
@@ -291,16 +344,32 @@ export default class GtdFlowPlugin extends Plugin {
     }).open();
   }
 
-  // close the project, then file it away
+  // complete the project and move its hub and every member note to the archive;
+  // `file` may be the hub or any member
   async archiveProject(file: TFile) {
-    await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+    const project = this.index.get(file.path);
+    const hub = project ? this.app.vault.getFileByPath(project.path) : file;
+    if (!hub) return;
+    await this.app.fileManager.processFrontMatter(hub, (fm: Record<string, unknown>) => {
       if (fm["status"] !== "dropped") fm["status"] = "completed";
     });
-    await this.moveToArchive(file);
-    new Notice(`Archived project: ${file.basename}`);
+    const movedMembers = await this.moveProjectToArchive(hub, project?.members ?? []);
+    const extra = movedMembers ? ` and ${movedMembers} member note(s)` : "";
+    new Notice(`Archived project: ${hub.basename}${extra}`);
   }
 
-  // move a note into the archive folder, creating it on demand; status untouched
+  // file a project's hub and its member notes away; returns how many members moved
+  private async moveProjectToArchive(hub: TFile, memberPaths: string[]): Promise<number> {
+    const members = memberPaths
+      .map((p) => this.app.vault.getFileByPath(p))
+      .filter((f): f is TFile => !!f);
+    await this.moveToArchive(hub);
+    for (const m of members) await this.moveToArchive(m);
+    return members.length;
+  }
+
+  // move a note into the archive folder, creating it on demand; status untouched.
+  // Members come from anywhere in the vault, so a taken name gets a numeric suffix.
   async moveToArchive(file: TFile) {
     const folder = normalizePath(this.settings.archiveFolder);
     if (!this.app.vault.getFolderByPath(folder)) await this.app.vault.createFolder(folder);
@@ -311,8 +380,8 @@ export default class GtdFlowPlugin extends Plugin {
     await this.app.fileManager.renameFile(file, target);
   }
 
-  // bulk: file away every closed project, skipping any that still holds
-  // unfinished tasks so a review sweep can't quietly bury them
+  // bulk: file away every closed project (hub and members), skipping any that
+  // still holds unfinished tasks so a review sweep can't quietly bury them
   async archiveDoneProjects(): Promise<{ moved: number; skipped: string[] }> {
     let moved = 0;
     const skipped: string[] = [];
@@ -324,7 +393,7 @@ export default class GtdFlowPlugin extends Plugin {
         skipped.push(p.name);
         continue;
       }
-      await this.moveToArchive(file);
+      await this.moveProjectToArchive(file, p.members ?? []);
       moved++;
     }
     return { moved, skipped };
@@ -370,6 +439,7 @@ export default class GtdFlowPlugin extends Plugin {
   async saveSettings() {
     await this.saveData(this.settings);
     setSomedayTag(this.settings.somedayTag);
+    setSystemTags([this.settings.flagTag, this.settings.importantTag, this.settings.somedayTag]);
     await this.index.rebuild();
   }
 

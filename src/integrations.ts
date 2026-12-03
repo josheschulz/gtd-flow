@@ -55,8 +55,8 @@ export function registerIntegrations(plugin: GtdFlowPlugin): void {
     let line = `- [ ] ${text}`;
     if (params.defer) line += ` 🛫 ${params.defer}`;
     if (params.due) line += ` 📅 ${params.due}`;
-    await plugin.appendTaskLine(await plugin.ensureInboxFile(), line);
-    new Notice("Captured to inbox: " + text);
+    await plugin.appendTaskLine(await plugin.ensureCaptureFile(), line);
+    new Notice(`Captured to ${plugin.captureLabel().toLowerCase()}: ` + text);
   });
 
   // last + isolated: an editor-extension failure must not take down the plugin
@@ -97,7 +97,7 @@ export function registerIntegrations(plugin: GtdFlowPlugin): void {
     const info = ctx.getSectionInfo(el);
     if (!info) return;
     const lines = info.text.split("\n");
-    const classes = buildLineClasses(project, lines, todayISO());
+    const classes = buildLineClasses(project, lines, todayISO(), ctx.sourcePath, plugin.settings.inferDueFromFileName);
     const taskLines: number[] = [];
     for (let i = info.lineStart; i <= info.lineEnd; i++) {
       if (classes.has(i) || TASK_LINE_RE.test(lines[i] ?? "")) taskLines.push(i);

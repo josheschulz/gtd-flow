@@ -2,7 +2,7 @@
 
 **GTD-style project and task management for [Obsidian](https://obsidian.md), built on plain Markdown.**
 
-GTD Flow covers the whole loop — capture to the inbox, organise into sequential or parallel projects, see what's genuinely next, forecast the week, review on a cadence. There's no hidden database: every task stays an ordinary checklist line in your own notes, so it's greppable, portable, and still readable with the plugin turned off.
+GTD Flow covers the whole loop — capture to today's daily note, triage the open tasks scattered across your notes, organise into sequential or parallel projects, see what's genuinely next, forecast the week, review on a cadence. There's no hidden database: every task stays an ordinary checklist line in your own notes, so it's greppable, portable, and still readable with the plugin turned off.
 
 It speaks the [Tasks plugin](https://publish.obsidian.md/tasks) emoji syntax, so the two can share the same files.
 
@@ -34,7 +34,7 @@ It speaks the [Tasks plugin](https://publish.obsidian.md/tasks) emoji syntax, so
 
 | Concept | GTD Flow |
 |---|---|
-| Project | A note with `type: project` frontmatter |
+| Project | A note with `type: project` frontmatter, optionally joined by member notes that link to it from `project:` |
 | Sequential / parallel | `flow:` key (overridable per action group) |
 | Defer / Due | 🛫 / 📅 on the task line |
 | Flag | a tag (default `#flag`) |
@@ -43,17 +43,19 @@ It speaks the [Tasks plugin](https://publish.obsidian.md/tasks) emoji syntax, so
 | Contexts | hierarchical tags (`#home/plumbing`), filterable in perspectives |
 | Forecast | Forecast + Timeline views |
 | Review | per-project interval + a review queue |
+| Inbox | every note that isn't a project: its undated open tasks wait in the inbox until you file them (or, optionally, one dedicated inbox note) |
 | Stalled | an active project with nothing available — surfaced with its reason, and taggable `#stalled` |
-| Inbox | a capture note you triage into projects (dated inbox items still show in Forecast) |
 
 ## Feature highlights
 
-- Sequential/parallel **projects** with nested **action groups**
+- Sequential/parallel **projects** with nested **action groups**, optionally spread across several notes
 - **Defer, due, time of day (⏰), duration (⏱), repeat (🔁)** on tasks, with inline auto-suggest (natural-language dates: "Thursday", "end of week"…)
 - **Task statuses** — to-do, in-progress `[/]`, done, dropped `[-]` — with **💬 closure reasons**
 - **Edit right in the note** — right-click menu on task lines and checkbox clicks that record ✅ and the 🔁 next occurrence, no Tasks plugin needed
 - **Next Actions**, **Forecast**, **Timeline** (Gantt), **Review**, and **Perspectives** views, with **drag-to-reorder** in Forecast/Perspectives
-- **Quick capture** (modal, command, and URL handler) and **inbox triage** into projects
+- **Quick capture** (modal, command, and URL handler) to today's daily note, and **inbox triage** from any note into projects, leaving a link behind
+- **`#YYYY-MM-DD` date tags** as a quick way to give a task a due date, and due dates inferred from dated note names (`2026-10-02 Standup.md`)
+- **Repeat-on-complete**, **flags**, **someday/maybe**, **archiving**, an **overdue badge**, and due-task **notifications**
 - **Repeat-on-complete**, **flags**, **someday/maybe**, an **overdue badge**, and due-task **notifications**
 - **Stalled & stale project detection** — with reasons, and an optional `#stalled` frontmatter tag so stuck work shows up in search, Dataview and the graph
 - **Archiving** for done tasks *and* finished projects (single or bulk), with a warning before unfinished work gets filed away
@@ -70,7 +72,7 @@ For pre-release builds, [BRAT](https://github.com/TfTHacker/obsidian42-brat) can
 
 ## Quick start
 
-1. Set your projects folder and inbox note in the plugin settings (defaults: `GTD/Projects`, `GTD/Inbox.md`).
+1. Set your projects folder in the plugin settings (default `GTD/Projects`). By default every other note is part of your inbox; list folders to leave out under **Ignored folders**, or switch **Inbox** to a single note.
 2. Run **GTD Flow: New project**, or right-click the projects folder → **New GTD project**.
 3. Add tasks as `- [ ]` lines; type at the end of a line for the date/duration/repeat suggester.
 4. Open **Next actions** from the ribbon and start working.

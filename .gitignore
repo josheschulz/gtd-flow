@@ -5,3 +5,4 @@ main.js
 .deploy.env
 PLAN.md
 REFACTOR.md
+.nvmrc

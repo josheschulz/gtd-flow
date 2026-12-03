@@ -22,13 +22,32 @@ export class GtdSettingTab extends PluginSettingTab {
     const p = this.plugin;
     return [
       { name: "Projects folder", desc: "Folder containing project notes (one note per project).", control: { type: "folder", key: "projectsFolder" } },
-      { name: "Inbox note", desc: "Note where quick-captured tasks are appended.", control: { type: "file", key: "inboxNote" } },
+      {
+        name: "Inbox",
+        desc: "Every note: tasks in any non-project note are your inbox, and captures go to today's daily note. Single note: only the inbox note below.",
+        control: { type: "dropdown", key: "inboxScope", options: { vault: "Every note", single: "Single note" } },
+      },
+      {
+        name: "Inbox note",
+        desc: "Note where quick-captured tasks are appended.",
+        visible: () => p.settings.inboxScope === "single",
+        control: { type: "file", key: "inboxNote" },
+      },
+      {
+        name: "Ignored folders",
+        desc: "One folder per line. Tasks in these notes never show up in GTD Flow. The archive folder is always ignored.",
+        visible: () => p.settings.inboxScope === "vault",
+        control: { type: "textarea", key: "ignoredFolders", placeholder: "Templates", rows: 3 },
+      },
       { name: "Flag tag", desc: "Tag (without #) marking a task as flagged.", control: { type: "text", key: "flagTag" } },
       { name: "Important tag", desc: "Tag (without #) marking a task as important (star).", control: { type: "text", key: "importantTag" } },
       { name: "Stalled tag", desc: "Tag (without #) written into a project's frontmatter when it stalls, so it shows up in search, the explorer and the graph.", control: { type: "text", key: "stalledTag" } },
       { name: "Call a project stale after (days)", desc: "Days with nothing completed or dropped before a project counts as stale. 0 disables the staleness check (stalled projects are still marked).", control: { type: "number", key: "staleAfterDays", min: 0 } },
       { name: "Keep stalled tags up to date automatically", desc: "Re-mark projects whenever the index changes. Off by default — it writes to your project notes; leave it off to only mark when you run the command.", control: { type: "toggle", key: "autoMarkStalled" } },
       { name: "Someday tag", desc: "Tag (without #) that parks a single task as someday/maybe.", control: { type: "text", key: "somedayTag" } },
+      { name: "Due date from note name", desc: "Open tasks without a 📅 date in a note whose file name contains a YYYY-MM-DD date are due that day. They still stay in the inbox until filed.", control: { type: "toggle", key: "inferDueFromFileName" } },
+      { name: "Keep tags in task text", desc: "Show your #tags where you wrote them in a task's text, in every view and in generated status blocks, timelines and done reports. Flag, important, someday, sequential/parallel and date tags stay hidden.", control: { type: "toggle", key: "inlineTags" } },
+      { name: "Hide someday tasks in Next Actions", desc: "Keep tasks tagged with the someday tag (and their subtasks) out of the Next Actions inbox. Project lists never show them.", control: { type: "toggle", key: "hideSomedayInNextActions" } },
       {
         name: "Match file-explorer colors",
         desc: "Color project names in GTD views using your 'Color Folders and Files' styles.",
@@ -78,6 +97,12 @@ export class GtdSettingTab extends PluginSettingTab {
     ];
   }
 
+  // ignoredFolders is stored as a list but edited as lines of text
+  getControlValue(key: string): unknown {
+    if (key === "ignoredFolders") return this.plugin.settings.ignoredFolders.join("\n");
+    return super.getControlValue(key);
+  }
+
   // route declarative control writes through saveSettings so side effects
   // (someday-tag refresh, index rebuild) still run; normalize tag inputs
   async setControlValue(key: string, value: unknown): Promise<void> {
@@ -94,8 +119,10 @@ export class GtdSettingTab extends PluginSettingTab {
     if ((key === "dayStart" || key === "dayEnd") && typeof value === "string" && !/^\d{2}:\d{2}$/.test(value)) {
       return; // ignore invalid times, keep previous value
     }
+    if (key === "ignoredFolders" && typeof value === "string") value = parseFolderList(value);
     s[key] = value;
     await this.plugin.saveSettings();
+    if (key === "inboxScope") this.refresh(); // show/hide the mode's own settings
   }
 
   // `want`, suffixed until it collides with no perspective other than `self`
@@ -143,14 +170,40 @@ export class GtdSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName("Inbox note")
-      .setDesc("Note where quick-captured tasks are appended.")
-      .addText((t) =>
-        t.setValue(this.plugin.settings.inboxNote).onChange(async (v) => {
-          this.plugin.settings.inboxNote = v;
-          await this.plugin.saveSettings();
-        })
+      .setName("Inbox")
+      .setDesc("Every note: tasks in any non-project note are your inbox, and captures go to today's daily note. Single note: only the inbox note below.")
+      .addDropdown((d) =>
+        d.addOption("vault", "Every note")
+          .addOption("single", "Single note")
+          .setValue(this.plugin.settings.inboxScope)
+          .onChange(async (v) => {
+            this.plugin.settings.inboxScope = v as GtdSettings["inboxScope"];
+            await this.plugin.saveSettings();
+            this.refresh();
+          })
       );
+
+    if (this.plugin.settings.inboxScope === "single") {
+      new Setting(containerEl)
+        .setName("Inbox note")
+        .setDesc("Note where quick-captured tasks are appended.")
+        .addText((t) =>
+          t.setValue(this.plugin.settings.inboxNote).onChange(async (v) => {
+            this.plugin.settings.inboxNote = v;
+            await this.plugin.saveSettings();
+          })
+        );
+    } else {
+      new Setting(containerEl)
+        .setName("Ignored folders")
+        .setDesc("One folder per line. Tasks in these notes never show up in GTD Flow. The archive folder is always ignored.")
+        .addTextArea((t) =>
+          t.setPlaceholder("Templates").setValue(this.plugin.settings.ignoredFolders.join("\n")).onChange(async (v) => {
+            this.plugin.settings.ignoredFolders = parseFolderList(v);
+            await this.plugin.saveSettings();
+          })
+        );
+    }
 
     new Setting(containerEl)
       .setName("Flag tag")
@@ -211,6 +264,36 @@ export class GtdSettingTab extends PluginSettingTab {
       .addText((t) =>
         t.setValue(this.plugin.settings.somedayTag).onChange(async (v) => {
           this.plugin.settings.somedayTag = v.replace(/^#/, "") || "someday";
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Due date from note name")
+      .setDesc("Open tasks without a 📅 date in a note whose file name contains a YYYY-MM-DD date are due that day. They still stay in the inbox until filed.")
+      .addToggle((t) =>
+        t.setValue(this.plugin.settings.inferDueFromFileName).onChange(async (v) => {
+          this.plugin.settings.inferDueFromFileName = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Keep tags in task text")
+      .setDesc("Show your #tags where you wrote them in a task's text, in every view and in generated status blocks, timelines and done reports. Flag, important, someday, sequential/parallel and date tags stay hidden.")
+      .addToggle((t) =>
+        t.setValue(this.plugin.settings.inlineTags).onChange(async (v) => {
+          this.plugin.settings.inlineTags = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Hide someday tasks in Next Actions")
+      .setDesc("Keep tasks tagged with the someday tag (and their subtasks) out of the Next Actions inbox. Project lists never show them.")
+      .addToggle((t) =>
+        t.setValue(this.plugin.settings.hideSomedayInNextActions).onChange(async (v) => {
+          this.plugin.settings.hideSomedayInNextActions = v;
           await this.plugin.saveSettings();
         })
       );
@@ -485,4 +568,12 @@ export class GtdSettingTab extends PluginSettingTab {
       })
     );
   }
+}
+
+// one folder per line (commas also accepted); trailing slashes dropped
+export function parseFolderList(text: string): string[] {
+  return text
+    .split(/[\n,]/)
+    .map((f) => f.trim().replace(/\/+$/, ""))
+    .filter(Boolean);
 }
