@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { parseProject } from "../src/parser";
 import { availableTasks, forecast } from "../src/engine";
-import { taskContainers, projectNotes, inboxTasks } from "../src/selectors";
+import { taskContainers, projectNotes, inboxGroups } from "../src/selectors";
 import { DEFAULT_PERSPECTIVES, runPerspective } from "../src/perspectives";
 import { defaultSort, applyManualOrder } from "../src/ordering";
 import { parseDoneQuery, resolveRange, collectDone } from "../src/doneQuery";
@@ -44,6 +44,7 @@ function vault(): Project[] {
   const inbox: Project = {
     path: INBOX,
     name: "Inbox",
+    kind: "inbox",
     status: "active",
     flow: "parallel",
     tasks: parseProject(INBOX, "- [ ] call plumber 📅 2026-07-25", { type: "project" })!.tasks,
@@ -55,18 +56,18 @@ describe("selectors over a realistic vault", () => {
   const snapshot = vault();
 
   it("project surfaces exclude the inbox, date surfaces include it", () => {
-    expect(projectNotes(snapshot, INBOX).map((p) => p.name)).toEqual(["Kitchen", "Launch", "Old", "Garage"]);
+    expect(projectNotes(snapshot).map((p) => p.name)).toEqual(["Kitchen", "Launch", "Old", "Garage"]);
     expect(taskContainers(snapshot).length).toBe(5);
   });
 
   it("the inbox section sees only its open tasks", () => {
-    expect(inboxTasks(snapshot, INBOX).map((t) => t.text)).toEqual(["call plumber"]);
+    expect(inboxGroups(snapshot, false).flatMap((g) => g.tasks).map((t) => t.text)).toEqual(["call plumber"]);
   });
 });
 
 describe("next actions pipeline", () => {
   it("offers one action per project, respecting flow and parking", () => {
-    const byProject = projectNotes(vault(), INBOX)
+    const byProject = projectNotes(vault())
       .map((p) => [p.name, availableTasks(p, TODAY).map((t) => t.text)] as const)
       .filter(([, t]) => t.length > 0);
     expect(byProject).toEqual([
@@ -127,29 +128,29 @@ describe("every built-in perspective runs", () => {
 describe("done queries over the same vault", () => {
   it("find closed tasks across project statuses within the window", () => {
     const q = parseDoneQuery("range: last-30-days");
-    const entries = collectDone(projectNotes(vault(), INBOX), resolveRange(q, TODAY), q);
+    const entries = collectDone(projectNotes(vault()), resolveRange(q, TODAY), q);
     expect(entries.map((e) => e.task.text)).toEqual(["measure wall", "shipped"]);
   });
 
   it("a project filter narrows to one note", () => {
     const q = parseDoneQuery("range: all\nproject: kitchen");
-    const entries = collectDone(projectNotes(vault(), INBOX), resolveRange(q, TODAY), q);
+    const entries = collectDone(projectNotes(vault()), resolveRange(q, TODAY), q);
     expect(entries.map((e) => e.project.name)).toEqual(["Kitchen"]);
   });
 });
 
 describe("stalled detection over the same vault", () => {
   it("flags the project whose tasks are all closed, and only that one", () => {
-    const flagged = projectNotes(vault(), INBOX)
+    const flagged = projectNotes(vault())
       .filter((p) => stalledState(p, TODAY))
       .map((p) => p.name);
     expect(flagged).toEqual(["Garage"]);
   });
 
   it("reports staleness for an idle project once it is past the window", () => {
-    const garage = projectNotes(vault(), INBOX).find((p) => p.name === "Garage")!;
+    const garage = projectNotes(vault()).find((p) => p.name === "Garage")!;
     expect(attentionReason(garage, TODAY, 30)).toContain("every task closed");
-    const kitchen = projectNotes(vault(), INBOX).find((p) => p.name === "Kitchen")!;
+    const kitchen = projectNotes(vault()).find((p) => p.name === "Kitchen")!;
     expect(attentionReason(kitchen, TODAY, 30)).toBeNull(); // closed something 5 days ago
     expect(attentionReason(kitchen, TODAY, 3)).toBe("no progress in 5 days");
   });

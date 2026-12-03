@@ -11,7 +11,7 @@ function hub(path: string, tasks: Task[] = []): NoteRecord {
   return { kind: "project", project };
 }
 
-function member(name: string, path: string, link: string, tasks: Task[] = [], extra: Partial<Extract<NoteRecord, { kind: "member" }>> = {}): NoteRecord {
+function member(name: string, _path: string, link: string, tasks: Task[] = [], extra: Partial<Extract<NoteRecord, { kind: "member" }>> = {}): NoteRecord {
   return { kind: "member", name, link, explicit: true, fallbackInbox: true, tasks, ...extra };
 }
 

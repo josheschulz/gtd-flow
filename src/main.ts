@@ -344,41 +344,59 @@ export default class GtdFlowPlugin extends Plugin {
     }).open();
   }
 
-  // close the project, then file it away
+  // complete the project and move its hub and every member note to the archive;
+  // `file` may be the hub or any member
   async archiveProject(file: TFile) {
     const project = this.index.get(file.path);
     const hub = project ? this.app.vault.getFileByPath(project.path) : file;
     if (!hub) return;
-    const members = (project?.members ?? [])
-      .map((p) => this.app.vault.getFileByPath(p))
-      .filter((f): f is TFile => !!f);
     await this.app.fileManager.processFrontMatter(hub, (fm: Record<string, unknown>) => {
       if (fm["status"] !== "dropped") fm["status"] = "completed";
     });
-    await this.moveToArchive(file);
-    new Notice(`Archived project: ${file.basename}`);
+    const movedMembers = await this.moveProjectToArchive(hub, project?.members ?? []);
+    const extra = movedMembers ? ` and ${movedMembers} member note(s)` : "";
+    new Notice(`Archived project: ${hub.basename}${extra}`);
   }
 
-  // move a note into the archive folder, creating it on demand; status untouched
+  // file a project's hub and its member notes away; returns how many members moved
+  private async moveProjectToArchive(hub: TFile, memberPaths: string[]): Promise<number> {
+    const members = memberPaths
+      .map((p) => this.app.vault.getFileByPath(p))
+      .filter((f): f is TFile => !!f);
+    await this.moveToArchive(hub);
+    for (const m of members) await this.moveToArchive(m);
+    return members.length;
+  }
+
+  // move a note into the archive folder, creating it on demand; status untouched.
+  // Members come from anywhere in the vault, so a taken name gets a numeric suffix.
   async moveToArchive(file: TFile) {
     const folder = normalizePath(this.settings.archiveFolder);
     if (!this.app.vault.getFolderByPath(folder)) await this.app.vault.createFolder(folder);
+    let target = `${folder}/${file.name}`;
+    for (let n = 2; this.app.vault.getAbstractFileByPath(target); n++) {
+      target = `${folder}/${file.basename} ${n}.${file.extension}`;
+    }
+    await this.app.fileManager.renameFile(file, target);
+  }
+
+  // bulk: file away every closed project (hub and members), skipping any that
+  // still holds unfinished tasks so a review sweep can't quietly bury them
+  async archiveDoneProjects(): Promise<{ moved: number; skipped: string[] }> {
+    let moved = 0;
     const skipped: string[] = [];
-    let movedMembers = 0;
-    for (const f of [hub, ...members]) {
-      const target = `${folder}/${f.name}`;
-      // members come from anywhere in the vault, so names can collide
-      if (this.app.vault.getAbstractFileByPath(target)) {
-        skipped.push(f.path);
+    for (const p of this.projectNotes()) {
+      if (p.status !== "completed" && p.status !== "dropped") continue;
+      const file = this.app.vault.getFileByPath(p.path);
+      if (!file) continue;
+      if (p.tasks.some((t) => !t.done)) {
+        skipped.push(p.name);
         continue;
       }
-      await this.app.fileManager.renameFile(f, target);
-      if (f !== hub) movedMembers++;
+      await this.moveProjectToArchive(file, p.members ?? []);
+      moved++;
     }
-    const extra = movedMembers ? ` and ${movedMembers} member note(s)` : "";
-    new Notice(`Archived project: ${hub.basename}${extra}`);
-    if (skipped.length) new Notice(`Not moved, a note with the same name is already archived: ${skipped.join(", ")}`);
-
+    return { moved, skipped };
   }
 
   // native notification for due/overdue tasks; only fires for items not yet
