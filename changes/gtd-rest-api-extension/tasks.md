@@ -127,7 +127,7 @@ Conventions:
   - **Verification:** a unit test checks that every operation route has a path item, every `$ref` resolves within the document, and no path is outside `/gtd/`.
   - **Estimated Time:** 1 h
 
-- [ ] **Task 11:** `src/api/bridge.ts`: `GtdApiBridge` with `register()`, `unregister()`, `enable()` and `disable()`.
+- [x] **Task 11:** `src/api/bridge.ts`: `GtdApiBridge` with `register()`, `unregister()`, `enable()` and `disable()`.
   - `register()`:
     - calls `unregister()` on the old handle first;
     - takes a fresh `getAPI(app, manifest, 3)` and catches `ApiVersionUnsupportedError`, logging once;

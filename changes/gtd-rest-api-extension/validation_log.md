@@ -60,3 +60,8 @@
 - **Status:** ✅ Pass
 - **Verification:** `tests/apiOpenapi.test.ts` → 5/5 (path per operation, query params = inputs, all `$ref`s resolve, Gtd-prefixed components only, converter rejects unsupported zod types); tsc OK
 - **Decision:** a small zod→JSON Schema converter in `src/api/openapi.ts` instead of `zod-to-json-schema`: smaller bundle, stable `$ref` names (GtdTask, GtdProjectSummary, GtdError), and unsupported zod features throw in tests rather than publishing a wrong spec.
+
+## Task 11: Bridge
+- **Status:** ✅ Pass
+- **Verification:** `tests/apiBridge.test.ts` → 12/12 with a fake host handle: one tool + route per operation, OpenAPI once, re-register unregisters first, enable/disable/enable leaves one registration, no host = no-op, `ApiVersionUnsupportedError` caught and logged once, rollback when the host refuses, `addState` only on v4+, REST JSON == MCP `structuredContent`, 400/404 REST, `isError` MCP, 503/`isError` on the readiness timeout (fake timers). Full suite 403/403; tsc OK.
+- **Host facts checked:** the host returns the existing handle for a plugin id until it's unregistered (`requestHandler.ts:292`), so `register()` always unregisters first. The host's MCP SDK skips output-schema validation for `isError` results (`@modelcontextprotocol/server` mcp-*.cjs:1443). The host wraps our zod shapes in its own `z.object` (same zod 3.25 line). `addState` isn't in the published 5.3.0 typings, so it's feature-detected.
