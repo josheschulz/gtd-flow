@@ -74,7 +74,7 @@ const errorSchema = {
     message: { type: "string" },
     candidates: {
       type: "array",
-      items: { type: "object", properties: { name: { type: "string" }, path: { type: "string" } }, required: ["name", "path"] },
+      items: { type: "object", properties: { name: { type: "string" }, path: { type: "string" } }, required: ["name"] },
     },
   },
   required: ["message"],
@@ -99,8 +99,10 @@ export function buildOpenApi(ops: Operation[]): OpenApiDescription {
       "401": { description: "Missing or invalid API key" },
       "503": errorResponse("GTD Flow's task index is not ready yet"),
     };
+    if ("project" in o.input || "name" in o.input) {
+      responses["404"] = errorResponse("No such project or perspective (candidates lists near matches)");
+    }
     if ("project" in o.input) {
-      responses["404"] = errorResponse("No such project (candidates lists near matches)");
       responses["409"] = errorResponse("Project name is ambiguous (candidates lists the matches)");
     }
     paths[o.route] = {

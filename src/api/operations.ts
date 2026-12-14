@@ -6,7 +6,9 @@ import { applySavedOrder } from "../ordering";
 import { inFolder } from "../perspectives";
 import { ApiContext } from "./context";
 import { Availability, toProjectSummary, toTaskDto } from "./dto";
-import { groupItems, queryTasks, resolveProject, TaskQuery } from "./query";
+import { groupItems, perspectiveToQuery, queryTasks, resolveProject, TaskQuery } from "./query";
+import { somedayModeOf } from "../perspectives";
+import { collectDone, DoneQuery, groupDone, rangeLabel, resolveRange } from "../doneQuery";
 import { containerRefSchema, groupSchema, isoDate, projectSummarySchema, taskSchema } from "./schemas";
 
 // The GTD Flow API: one entry per operation. The bridge turns every entry into
@@ -16,7 +18,7 @@ import { containerRefSchema, groupSchema, isoDate, projectSummarySchema, taskSch
 export interface ApiError {
   code: 400 | 404 | 409;
   message: string;
-  candidates?: { name: string; path: string }[];
+  candidates?: { name: string; path?: string }[];
 }
 
 export type OpResult<T> = { ok: true; data: T } | { ok: false; error: ApiError };
@@ -348,4 +350,162 @@ const inbox = op({
   },
 });
 
-export const OPERATIONS: Operation[] = [listProjects, getProject, queryTasksOp, nextActions, forecastOp, review, inbox];
+// --- V5 ---------------------------------------------------------------------
+
+const perspectiveSchema = z.object({
+  name: z.string(),
+  availableOnly: z.boolean(),
+  flagged: z.boolean(),
+  important: z.boolean(),
+  tag: z.string(),
+  project: z.string().describe("project-name substring, empty = any"),
+  folder: z.string(),
+  dueWithin: z.number().int().describe("days; 0 = no date filter; for done perspectives: closed within"),
+  groupBy: z.enum(["project", "tag", "due"]),
+  someday: z.enum(["exclude", "include", "only"]),
+  done: z.boolean(),
+});
+
+const listPerspectives = op({
+  name: "gtd_list_perspectives",
+  route: "/gtd/perspectives/",
+  title: "List GTD perspectives",
+  description:
+    "The user's saved gtd-flow perspectives (saved task filters such as Due soon, Flagged, Important, Someday, Done) " +
+    "with their filter settings. Run one with gtd_run_perspective.",
+  input: {},
+  output: { ...today, perspectives: z.array(perspectiveSchema) },
+  run(ctx) {
+    return ok({
+      today: ctx.today,
+      perspectives: ctx.settings.perspectives.map((p) => ({
+        name: p.name,
+        availableOnly: p.availableOnly,
+        flagged: p.flagged,
+        important: !!p.important,
+        tag: p.tag,
+        project: p.project,
+        folder: p.folder ?? "",
+        dueWithin: p.dueWithin,
+        groupBy: p.groupBy,
+        someday: somedayModeOf(p),
+        done: !!p.done,
+      })),
+    });
+  },
+});
+
+const runPerspectiveOp = op({
+  name: "gtd_run_perspective",
+  route: "/gtd/perspectives/run/",
+  title: "Run a GTD perspective",
+  description:
+    "Run one of the user's saved gtd-flow perspectives by name and return its tasks exactly as the Perspectives view " +
+    "shows them, grouped the way the perspective is configured (groups hold task ids that point into tasks).",
+  input: { name: z.string().min(1).describe("perspective name (case-insensitive)") },
+  output: {
+    ...today,
+    perspective: z.string(),
+    count: z.number().int(),
+    tasks: z.array(taskSchema),
+    groups: z.array(groupSchema),
+  },
+  run(ctx, args) {
+    const want = args.name.trim().toLowerCase();
+    const p = ctx.settings.perspectives.find((x) => x.name.toLowerCase() === want);
+    if (!p) {
+      return fail(404, `No perspective "${args.name}". Saved perspectives: ${ctx.settings.perspectives.map((x) => x.name).join(", ")}`,
+        ctx.settings.perspectives.map((x) => ({ name: x.name })));
+    }
+    const avail = new Availability(ctx.today);
+    const res = queryTasks(ctx, perspectiveToQuery(p), avail);
+    const tasks = res.items.map((it) => toTaskDto(it.task, it.project, ctx, avail));
+    const idOf = new Map(res.items.map((it, i) => [it, tasks[i].id]));
+    return ok({
+      today: ctx.today,
+      perspective: p.name,
+      count: res.count,
+      tasks,
+      groups: groupItems(res.items, p.groupBy, ctx).map((g) => ({ key: g.key, ids: g.items.map((it) => idOf.get(it)!) })),
+    });
+  },
+});
+
+// --- V6 ---------------------------------------------------------------------
+
+const DONE_RANGES = ["today", "yesterday", "this-week", "last-week", "this-month", "last-month", "last-7-days", "last-30-days", "this-year", "last-year", "all"] as const;
+
+const done = op({
+  name: "gtd_done",
+  route: "/gtd/done/",
+  title: "GTD done report",
+  description:
+    "What got closed in a period, like gtd-flow's gtd-done block: completed (and optionally dropped) tasks in projects, " +
+    "newest first, grouped by project or day. range is a preset (default last-7-days; weeks start Monday); from/to " +
+    "override it. Archived project notes are not included.",
+  input: {
+    range: z.enum(DONE_RANGES).optional().describe("preset period; default last-7-days"),
+    from: isoDate.optional().describe("closed on or after (overrides range)"),
+    to: isoDate.optional().describe("closed on or before (overrides range)"),
+    project: z.string().optional().describe("project path, member note path, or exact project name"),
+    folder: z.string().optional(),
+    includeDropped: z.boolean().optional().describe("also list dropped tasks; default false"),
+    group: z.enum(["project", "day", "none"]).optional().describe("default project"),
+    limit: z.number().int().min(1).max(5000).optional(),
+  },
+  output: {
+    ...today,
+    range: z.object({ from: z.string(), to: z.string(), label: z.string() }),
+    count: z.number().int(),
+    groups: z.array(
+      z.object({
+        key: z.string(),
+        entries: z.array(z.object({ date: isoDate, state: z.enum(["done", "dropped"]), task: taskSchema })),
+      })
+    ),
+  },
+  run(ctx, args) {
+    if (args.from && args.to && args.from > args.to) return fail(400, "from is after to");
+    let projects = projectNotes(ctx.snapshot);
+    if (args.project) {
+      const r = resolveOrFail(ctx, args.project);
+      if (!r.ok) return r;
+      projects = [r.project];
+    }
+    const q: DoneQuery = {
+      range: args.range,
+      from: args.from,
+      to: args.to,
+      folder: args.folder?.replace(/^\/+|\/+$/g, ""),
+      includeDropped: !!args.includeDropped,
+      includeArchived: false,
+      group: args.group ?? "project",
+      limit: args.limit,
+    };
+    const range = resolveRange(q, ctx.today);
+    const entries = collectDone(projects, range, q);
+    const avail = new Availability(ctx.today);
+    return ok({
+      today: ctx.today,
+      range: { ...range, label: rangeLabel(range) },
+      count: entries.length,
+      groups: groupDone(entries, q.group).map((g) => ({
+        key: g.label,
+        entries: g.entries.map((e) => ({ date: e.date, state: e.state, task: toTaskDto(e.task, e.project, ctx, avail) })),
+      })),
+    });
+  },
+});
+
+export const OPERATIONS: Operation[] = [
+  listProjects,
+  getProject,
+  queryTasksOp,
+  nextActions,
+  forecastOp,
+  review,
+  inbox,
+  listPerspectives,
+  runPerspectiveOp,
+  done,
+];

@@ -75,3 +75,9 @@
 ## Task 15: Views V3 review, V4 inbox
 - **Status:** ✅ Pass (unit). Live check is in the Task 13/19 smoke run (the script picks up the optional views when they're listed).
 - **Verification:** `tests/apiViews.test.ts` → 15/15: review due list == `isDueForReview` in oldest-first order; stalled == `stalledState`; stale == `isStale(…, staleAfterDays, ctime)`, empty when staleAfterDays = 0; inbox default == the Next Actions inbox; `includeDated`/`includeSomeday` == `inboxGroups(…, false, false)`. Full suite green; tsc OK.
+
+## Task 16: Views V5 perspectives, V6 done
+- **Status:** ✅ Pass (unit)
+- **Verification:** `tests/apiViews.test.ts` → 28/28: every default perspective run by name (case-insensitive) has identical group keys, sizes and task ids to `runPerspective`; unknown name → 404 with the saved names; `gtd_done` equals `collectDone`/`groupDone` for this-week, last-week, last-7-days and all, with and without dropped, grouped by project and by day, plus custom from/to and the default range (last 7 days). Full suite green; tsc OK.
+- **Limitation (documented in the tool description):** `gtd_done` covers indexed projects only. The gtd-done block's `archived: true` reads archive notes through an async plugin method, and API operations are synchronous over the index snapshot.
+- **Project filter:** resolved exactly (path/member/name) like the other tools, rather than the done block's name substring.

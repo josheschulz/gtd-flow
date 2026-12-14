@@ -187,7 +187,7 @@ Conventions:
   - **Verification:** unit tests check that V3's `dueForReview` equals `projectNotes.filter(isDueForReview)` in Review-view order, that `stale` uses `settings.staleAfterDays` and `ctx.ctime`, and that V4 matches `inboxGroups`. The smoke script is extended and passes.
   - **Estimated Time:** 1 h
 
-- [ ] **Task 16:** Add V5 `gtd_list_perspectives` and `gtd_run_perspective` (unknown name → 404), plus V6 `gtd_done`, which uses `resolveRange`, `collectDone` and `groupDone`, with the same parameter names as the `gtd-done` code block.
+- [x] **Task 16:** Add V5 `gtd_list_perspectives` and `gtd_run_perspective` (unknown name → 404), plus V6 `gtd_done`, which uses `resolveRange`, `collectDone` and `groupDone`, with the same parameter names as the `gtd-done` code block.
   - **Verification:**
     - V5's run results equal `runPerspective` groups for each saved perspective.
     - V6 agrees with `collectDone`/`groupDone` for the presets `this-week` and `last-week` and for a custom `from`/`to`; check the preset names in `doneQuery.ts`.

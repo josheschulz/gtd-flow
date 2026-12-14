@@ -7,6 +7,8 @@ import { availableTasks, forecast, isDueForReview } from "../src/engine";
 import { inboxGroups, projectNotes, taskContainers } from "../src/selectors";
 import { isStale, stalledState } from "../src/stalled";
 import { taskId } from "../src/api/dto";
+import { DEFAULT_PERSPECTIVES, runPerspective } from "../src/perspectives";
+import { collectDone, DoneQuery, groupDone, resolveRange } from "../src/doneQuery";
 
 function run(name: string, ctx: ApiContext, args: Record<string, unknown> = {}): any {
   const o = OPERATIONS.find((x) => x.name === name)!;
@@ -119,5 +121,74 @@ describe("gtd_inbox", () => {
       inboxGroups(ctx.snapshot, false, false).flatMap((g) => g.tasks.map((t) => t.text))
     );
     expect(d.count).toBe(5);
+  });
+});
+
+describe("gtd_list_perspectives / gtd_run_perspective", () => {
+  const ctx = fixtureContext();
+
+  it("lists the saved perspectives with normalized fields", () => {
+    const d = run("gtd_list_perspectives", ctx);
+    expect(d.perspectives.map((p: any) => p.name)).toEqual(DEFAULT_PERSPECTIVES.map((p) => p.name));
+    expect(d.perspectives.find((p: any) => p.name === "Someday").someday).toBe("only");
+  });
+
+  for (const p of DEFAULT_PERSPECTIVES) {
+    it(`runs "${p.name}" exactly like runPerspective`, () => {
+      const d = run("gtd_run_perspective", ctx, { name: p.name.toUpperCase() });
+      const groups = runPerspective(ctx.snapshot, p, TODAY, "flag", "important");
+      const byId = new Map(d.tasks.map((t: any) => [t.id, t]));
+      expect(d.groups.map((g: any) => [g.key, g.ids.length])).toEqual([...groups.entries()].map(([k, v]) => [k, v.length]));
+      for (const [i, [, items]] of [...groups.entries()].entries()) {
+        expect(new Set(d.groups[i].ids)).toEqual(new Set(items.map((it) => taskId(it.project, it.task))));
+        for (const id of d.groups[i].ids) expect(byId.has(id)).toBe(true);
+      }
+    });
+  }
+
+  it("unknown perspective → 404 listing the saved names", () => {
+    const o = OPERATIONS.find((x) => x.name === "gtd_run_perspective")!;
+    const r = o.run(ctx, { name: "Nope" });
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error.code).toBe(404);
+      expect(r.error.candidates?.map((c) => c.name)).toEqual(DEFAULT_PERSPECTIVES.map((p) => p.name));
+    }
+  });
+});
+
+describe("gtd_done", () => {
+  const ctx = fixtureContext();
+  const q = (over: Partial<DoneQuery> = {}): DoneQuery => ({ includeDropped: false, includeArchived: false, group: "project", ...over });
+  const expected = (dq: DoneQuery) => {
+    const range = resolveRange(dq, TODAY);
+    return groupDone(collectDone(projectNotes(ctx.snapshot), range, dq), dq.group).map((g) => [g.label, g.entries.map((e) => [e.date, e.state, e.task.text])]);
+  };
+  const actual = (d: any) => d.groups.map((g: any) => [g.key, g.entries.map((e: any) => [e.date, e.state, e.task.text])]);
+
+  for (const range of ["this-week", "last-week", "last-7-days", "all"] as const) {
+    it(`matches collectDone/groupDone for ${range}`, () => {
+      expect(actual(run("gtd_done", ctx, { range }))).toEqual(expected(q({ range })));
+      expect(actual(run("gtd_done", ctx, { range, includeDropped: true, group: "day" }))).toEqual(
+        expected(q({ range, includeDropped: true, group: "day" }))
+      );
+    });
+  }
+
+  it("custom from/to, default range, and labels", () => {
+    expect(actual(run("gtd_done", ctx, { from: "2026-06-01", to: "2026-06-30", includeDropped: true }))).toEqual(
+      expected(q({ from: "2026-06-01", to: "2026-06-30", includeDropped: true }))
+    );
+    const d = run("gtd_done", ctx);
+    expect(d.range).toEqual({ from: "2026-06-05", to: TODAY, label: "2026-06-05 → 2026-06-11" });
+    expect(d.count).toBe(1); // Old step (dropped excluded by default)
+  });
+
+  it("project filter and errors", () => {
+    expect(run("gtd_done", ctx, { project: "Home", includeDropped: true }).groups.map((g: any) => g.key)).toEqual(["Home"]);
+    const o = OPERATIONS.find((x) => x.name === "gtd_done")!;
+    expect(z.object(o.input).safeParse({ range: "fortnight" }).success).toBe(false);
+    const r = o.run(ctx, { from: "2026-07-01", to: "2026-06-01" });
+    expect(r.ok ? 200 : r.error.code).toBe(400);
   });
 });
