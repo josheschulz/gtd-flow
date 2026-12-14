@@ -114,7 +114,7 @@ Conventions:
 
 ### Phase 2: Host integration
 
-- [ ] **Task 9:** `src/taskIndex.ts`: add `ready: Promise<void>`, resolved after the first `rebuild()` finishes. Add `waitReady(timeoutMs)` returning `boolean`.
+- [x] **Task 9:** `src/taskIndex.ts`: add `ready: Promise<void>`, resolved after the first `rebuild()` finishes. Add `waitReady(timeoutMs)` returning `boolean`.
   - **Verification:**
     - A unit test with a stub `TaskIndex`, or with `rebuild` exercised through a minimal fake `app`, covers both the resolve case and the timeout case.
     - Existing tests stay green.

@@ -50,3 +50,8 @@
 - **Status:** ✅ Pass
 - **Verification:** `npx vitest run tests/apiViews.test.ts` → 10/10; full suite 372/372; tsc OK
 - **Notes:** confirmed the Next Actions view calls `inboxGroups(snapshot, inboxScope === "vault", hideSomedayInNextActions)`; the API mirrors it. Added `projectSort`/`projectOrder` to ApiSettings so V1 follows the user's project order (alpha/folder/manual) via the pure `applySavedOrder`. V2 equals `forecast()` item for item for 0/3/7/30 days.
+
+## Task 9: Index readiness
+- **Status:** ✅ Pass
+- **Verification:** `tests/ready.test.ts` → 3/3 (open, timeout with fake timers, idempotent); tsc OK; full suite 375/375
+- **Deviation:** the `obsidian` package has no runtime, and no existing test imports it, so `TaskIndex` can't be loaded in vitest. Readiness lives in a pure `src/ready.ts` latch (`Ready.wait(ms)`); `TaskIndex.ready` holds one and opens it at the end of `rebuild()`.
