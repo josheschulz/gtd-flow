@@ -90,7 +90,7 @@ Conventions:
     - Every `queryTasks({dueWithin:N})` id appears in `forecast(snapshot, TODAY, N)` with kind `due`, apart from preview items.
   - **Estimated Time:** 1 h
 
-- [ ] **Task 7:** `src/api/operations.ts`, resources A1–A3. Each operation is one entry in the table: `{ name, route, title, description, input (zod shape), output (zod shape), run(ctx, args) }`.
+- [x] **Task 7:** `src/api/operations.ts`, resources A1–A3. Each operation is one entry in the table: `{ name, route, title, description, input (zod shape), output (zod shape), run(ctx, args) }`.
   - `gtd_list_projects`: `status` (default `active`), `folder`
   - `gtd_get_project`: `project`, `includeDone`
   - `gtd_query_tasks`: the full query

@@ -40,3 +40,8 @@
   - groupBy project/tag/due: identical keys and sizes
   - `queryTasks({overdue:true}).count === overdueCount(...)`
   - `dueWithin N` id set **equals** Forecast's non-preview `due` items for N ∈ {1,3,7,30}; N=0 checked as `dueTo: today`
+
+## Task 7: Operations A1–A3 + schemas
+- **Status:** ✅ Pass (one tsc fix: `fail()` narrowed to the failure branch)
+- **Verification:** `npx vitest run tests/apiOperations.test.ts` → 12/12, every result parsed against its own output schema; tsc OK; full suite 362/362
+- **Notes:** routes use the host's trailing-slash convention (`/gtd/tasks/`); Express matches with or without it. `groupBy` returns `groups: [{key, ids}]` pointing into the flat `tasks` list instead of duplicating task objects.
