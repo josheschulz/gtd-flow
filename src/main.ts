@@ -31,11 +31,13 @@ import { statusBlockText, upsertStatusBlock } from "./statusBlock";
 import { projectGanttSource } from "./gantt";
 import { GtdApiBridge } from "./api/bridge";
 import type { ApiContext } from "./api/context";
+import { stateCounters } from "./api/state";
 
 export default class GtdFlowPlugin extends Plugin {
   settings!: GtdSettings;
   index!: TaskIndex;
   apiBridge!: GtdApiBridge;
+  private apiState: Record<string, unknown> = { indexReady: false };
   private notified = new Set<string>(); // keys already notified this day
   private notifyDay = "";
 
@@ -100,9 +102,16 @@ export default class GtdFlowPlugin extends Plugin {
       getApi: () => getAPI(this.app, this.manifest, 3),
       context: () => this.apiContext(),
       ready: this.index.ready,
-      state: () => ({ indexReady: this.index.ready.isReady }),
+      state: () => this.apiState,
       log: (message, err) => console.warn(`GTD Flow: ${message}`, err ?? ""),
     });
+    // recompute the published counters when the index changes, so the host's
+    // state read (on every authenticated GET /) costs nothing
+    this.registerEvent(
+      this.index.on("changed", () => {
+        this.apiState = stateCounters(this.apiContext(), this.index.ready.isReady);
+      })
+    );
     this.registerEvent(
       // not in obsidian's typings: a custom event the Local REST API plugin triggers
       (this.app.workspace as unknown as Events).on("obsidian-local-rest-api:loaded", () => {

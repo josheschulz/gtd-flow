@@ -81,3 +81,8 @@
 - **Verification:** `tests/apiViews.test.ts` → 28/28: every default perspective run by name (case-insensitive) has identical group keys, sizes and task ids to `runPerspective`; unknown name → 404 with the saved names; `gtd_done` equals `collectDone`/`groupDone` for this-week, last-week, last-7-days and all, with and without dropped, grouped by project and by day, plus custom from/to and the default range (last 7 days). Full suite green; tsc OK.
 - **Limitation (documented in the tool description):** `gtd_done` covers indexed projects only. The gtd-done block's `archived: true` reads archive notes through an async plugin method, and API operations are synchronous over the index snapshot.
 - **Project filter:** resolved exactly (path/member/name) like the other tools, rather than the done block's name substring.
+
+## Task 17: State counters
+- **Status:** ✅ Pass (unit; the live `GET /` check is in the smoke run)
+- **Verification:** `tests/apiState.test.ts`: counters equal the operations' own counts (projects == list_projects, overdue == query overdue == badge, inbox == gtd_inbox); bridge tests already cover `addState` only on v4+ and `read()` returning the cached object. Full suite 411/411; tsc OK.
+- **Wiring:** `main.ts` recomputes `apiState` on the index's `changed` event (registered with `registerEvent`); the bridge's `state()` returns the cached object.

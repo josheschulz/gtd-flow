@@ -194,7 +194,7 @@ Conventions:
     - The smoke script is extended and passes.
   - **Estimated Time:** 1.5 h
 
-- [ ] **Task 17:** `addState` counters `{indexReady, projects, overdue, dueToday, inbox}`, registered only when the host's `apiVersion >= 4`.
+- [x] **Task 17:** `addState` counters `{indexReady, projects, overdue, dueToday, inbox}`, registered only when the host's `apiVersion >= 4`.
   - **Verification:** the bridge unit test checks that `addState` is skipped on a v3 fake and called on a v4 fake, and that `read()` returns the cached counters without recomputing them. Live: `GET /` with the key shows `state["gtd-flow"]`.
   - **Estimated Time:** 30 min
 
