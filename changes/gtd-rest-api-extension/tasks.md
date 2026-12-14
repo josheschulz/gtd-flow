@@ -50,7 +50,7 @@ Conventions:
   - **Verification:** `tests/apiFixtures.test.ts` checks the fixture's shape: counts per project and per status.
   - **Estimated Time:** 45 min
 
-- [ ] **Task 3:** `src/api/dto.ts`: `toTaskDto(task, container, ctx, availableSet)` and `toProjectSummary(project, ctx)`, following proposal § Shared DTOs.
+- [x] **Task 3:** `src/api/dto.ts`: `toTaskDto(task, container, ctx, availableSet)` and `toProjectSummary(project, ctx)`, following proposal § Shared DTOs.
   - `id` is `path:line`.
   - `status` is derived from `done`/`dropped`/`inProgress`.
   - `overdue`, `flagged`, `important` and `someday` are derived from the tags and dates in the settings.

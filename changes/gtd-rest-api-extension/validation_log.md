@@ -16,3 +16,8 @@
 - **Status:** ✅ Pass
 - **Verification:** `npx vitest run tests/apiFixtures.test.ts` → 5/5; `tsc -noEmit` OK (tests are in tsconfig include)
 - **Notes:** fixture covers sequential+member project, parallel with action group, deferred, overdue/today/+3/+10, flag/important/someday, done/dropped, on-hold, someday, stalled (waiting, empty), two inbox notes (one with file-inferred due), one broken link. Baseline facts pinned: overdueCount = 3.
+
+## Task 3: DTO mappers
+- **Status:** ✅ Pass
+- **Verification:** `npx vitest run tests/apiDto.test.ts` → 9/9; tsc OK
+- **Notes:** `Availability` caches `availableTasks` per container per call. Every DTO field is always present (null when unset). Summary `overdueTasks` uses the same rule as `overdueCount`; per-project sums equal the badge.
