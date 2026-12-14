@@ -155,7 +155,7 @@ Conventions:
 
 ### Phase 3: Live verification (MVP: all four asks working end to end)
 
-- [ ] **Task 13:** `scripts/smoke-api.sh`, using curl against `OBSIDIAN_API_URL` (default `http://127.0.0.1:27123`) with `OBSIDIAN_API_KEY`. It checks:
+- [x] **Task 13:** `scripts/smoke-api.sh`, using curl against `OBSIDIAN_API_URL` (default `http://127.0.0.1:27123`) with `OBSIDIAN_API_KEY`. It checks:
   - every `/gtd/` route returns 200 and valid JSON;
   - a request without the key gets 401;
   - `?days=abc` gets 400;

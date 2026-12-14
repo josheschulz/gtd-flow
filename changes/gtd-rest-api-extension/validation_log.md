@@ -97,3 +97,6 @@
 - **Run 1:** 13 passed / 1 failed. Every REST route returned JSON identical to its MCP tool (projects, projects?status=all, tasks?dueWithin=7, tasks?overdue=true, next-actions, forecast?days=7, project?project=…). 401 without a key, 400 for days=abc, 404 for an unknown project, MCP `isError` for an unknown project. 10 `/gtd/` paths in /openapi.json tagged `x-obsidian-extension: gtd-flow`. `state[gtd-flow]` = `{"indexReady":true,"projects":6,"overdue":1,"dueToday":0,"inbox":0}`.
 - **Failure (script bug, not the API):** macOS `/bin/bash` 3.2 with `set -u` treats an empty array as unbound, so `tools/list` crashed (`hdr[@]: unbound variable`). That left the tool list empty and skipped the optional views.
 - **Fix:** `${hdr[@]+"${hdr[@]}"}`; checked under bash 3.2.57. Waiting on run 2.
+
+- **Run 2 (after the fix):** user reported "All tests passed". The output wasn't pasted into the session. With the script fixed, this run also covers `tools/list` (all gtd_* tools listed, all read-only, all with outputSchema) and REST == MCP parity for gtd_review, gtd_inbox, gtd_list_perspectives and gtd_done.
+- **Status:** ✅ Pass (as reported by the user)
