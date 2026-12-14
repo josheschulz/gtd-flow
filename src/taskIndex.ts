@@ -2,6 +2,7 @@ import { App, CachedMetadata, TFile, Events, getLinkpath } from "obsidian";
 import { Project } from "./types";
 import { applyFileDate, parseNoteTasks, parseProject } from "./parser";
 import { assemble, BrokenLink, NoteRecord } from "./projectAssembly";
+import { Ready } from "./ready";
 
 // What the index covers. "vault": every note outside the ignored folders —
 // project notes are projects, any other note with tasks is an inbox.
@@ -41,6 +42,8 @@ export class TaskIndex extends Events {
   private projects = new Map<string, Project>();
   private hubOf = new Map<string, string>();
   private broken: BrokenLink[] = [];
+  // opened after the first full rebuild; API calls wait on it during startup
+  readonly ready = new Ready();
 
   constructor(
     private app: App,
@@ -85,6 +88,7 @@ export class TaskIndex extends Events {
     const files = this.app.vault.getMarkdownFiles().filter((f) => this.inScope(f, scope));
     await Promise.all(files.map((f) => this.indexFile(f, scope)));
     this.reassemble();
+    this.ready.open();
     this.trigger("changed");
   }
 

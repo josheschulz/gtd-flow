@@ -57,6 +57,7 @@ It speaks the [Tasks plugin](https://publish.obsidian.md/tasks) emoji syntax, so
 - **`#YYYY-MM-DD` date tags** as a quick way to give a task a due date, and due dates inferred from dated note names (`2026-10-02 Standup.md`)
 - **Repeat-on-complete**, **flags**, **someday/maybe**, **archiving**, an **overdue badge**, and due-task **notifications**
 - **Repeat-on-complete**, **flags**, **someday/maybe**, an **overdue badge**, and due-task **notifications**
+- **A read-only API for AI assistants and scripts**: with [Local REST API](https://github.com/coddingtonbear/obsidian-local-rest-api) installed, `gtd_*` MCP tools and `/gtd/` REST routes for projects, next actions, due/overdue tasks, forecast, review and perspectives
 - **Stalled & stale project detection** — with reasons, and an optional `#stalled` frontmatter tag so stuck work shows up in search, Dataview and the graph
 - **Archiving** for done tasks *and* finished projects (single or bulk), with a warning before unfinished work gets filed away
 - **Ordering that's yours** — reorder tasks in the note, projects in Next Actions, and the perspective list itself

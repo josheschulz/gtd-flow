@@ -35,6 +35,7 @@ export interface GtdSettings {
   collapsedNextActions: string[]; // fold keys of collapsed Next Actions sections, projects and inbox notes
   forecastOrder: Record<string, string[]>; // dateKey -> block ids in manual order
   perspectiveOrder: Record<string, string[]>; // perspective+group key -> block ids
+  exposeApi: boolean; // publish the read-only GTD Flow API through Local REST API
 }
 
 export const DEFAULT_SETTINGS: GtdSettings = {
@@ -71,4 +72,5 @@ export const DEFAULT_SETTINGS: GtdSettings = {
   collapsedNextActions: [],
   forecastOrder: {},
   perspectiveOrder: {},
+  exposeApi: true,
 };
