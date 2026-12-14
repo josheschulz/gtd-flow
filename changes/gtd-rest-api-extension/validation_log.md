@@ -55,3 +55,8 @@
 - **Status:** ✅ Pass
 - **Verification:** `tests/ready.test.ts` → 3/3 (open, timeout with fake timers, idempotent); tsc OK; full suite 375/375
 - **Deviation:** the `obsidian` package has no runtime, and no existing test imports it, so `TaskIndex` can't be loaded in vitest. Readiness lives in a pure `src/ready.ts` latch (`Ready.wait(ms)`); `TaskIndex.ready` holds one and opens it at the end of `rebuild()`.
+
+## Task 10: OpenAPI description
+- **Status:** ✅ Pass
+- **Verification:** `tests/apiOpenapi.test.ts` → 5/5 (path per operation, query params = inputs, all `$ref`s resolve, Gtd-prefixed components only, converter rejects unsupported zod types); tsc OK
+- **Decision:** a small zod→JSON Schema converter in `src/api/openapi.ts` instead of `zod-to-json-schema`: smaller bundle, stable `$ref` names (GtdTask, GtdProjectSummary, GtdError), and unsupported zod features throw in tests rather than publishing a wrong spec.

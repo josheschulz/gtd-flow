@@ -120,7 +120,7 @@ Conventions:
     - Existing tests stay green.
   - **Estimated Time:** 30 min
 
-- [ ] **Task 10:** `src/api/openapi.ts`: generate the `OpenApiDescription` from the operations table.
+- [x] **Task 10:** `src/api/openapi.ts`: generate the `OpenApiDescription` from the operations table.
   - One `GET` path item for each route, under the `GTD Flow` tag.
   - Query parameters come from the input zod shapes; response schemas are put in `components.schemas` with `zod-to-json-schema`, or a small converter written for this if the bundle cost is too high (decide by the build size measured in Task 1).
   - Responses: 200, 400, 401, 404, 409 and 503.
