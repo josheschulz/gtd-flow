@@ -212,7 +212,7 @@ Conventions:
   - **Verification:** every operation name in the operations table appears in MANUAL.md. Check this with a unit test or a grep in the smoke script.
   - **Estimated Time:** 45 min
 
-- [ ] **Task 19:** Final validation.
+- [x] **Task 19:** Final validation.
   - Run `npm test` and `npm run build`, run the smoke script again, and go through every acceptance criterion in proposal.md (1–7), recording each one in `validation_log.md`.
   - **Verification:** all criteria are recorded as passing, with evidence.
   - **Estimated Time:** 30 min

@@ -104,3 +104,24 @@
 ## Task 14: Manual lifecycle and Claude check
 - **Status:** ✅ Pass (user-reported: "these all worked correctly")
 - **Covered:** (1) tools survive a Local REST API off/on; (2) setting off removes tools and routes, on restores them; (3) disabling gtd-flow removes them, re-enabling restores them; (4) startup with the host disabled gives no console errors; (5) "due in the next 5 days" → `gtd_query_tasks {dueWithin: 5}`; (6) "overdue" matches the status-bar badge; (7) "list my projects" → `gtd_list_projects`; (8) "tasks for Agentic Frameworks" → `gtd_get_project`.
+
+## Task 19: Final validation
+- **Status:** ✅ Pass
+- **Automated:** `npm test` → 41 files / 412 tests (baseline 29 / 301); `tsc -noEmit` OK; `npm run build` OK, main.js 343,696 B.
+
+| # | Acceptance criterion (proposal v2) | Evidence | Result |
+|---|---|---|---|
+| 1 | `tools/list` shows every `gtd_*` tool, read-only, with input/output schemas | Smoke run 2 (user-reported) + apiBridge tests | ✅ |
+| 2 | REST route and MCP tool return identical JSON | Smoke runs 1 and 2 (jq -S diff per route) + apiBridge test | ✅ |
+| 3 | queryTasks == runPerspective (defaults + 960-case matrix); overdue == overdueCount | apiParity tests; live overdue == badge (Task 14 #6) | ✅ |
+| 4 | forecast and next actions agree with the engine | apiParity + apiViews tests | ✅ |
+| 5 | /openapi.yaml lists every /gtd/ path tagged x-obsidian-extension: gtd-flow | Smoke run 1: 10 paths | ✅ |
+| 6 | Host reload restores tools; disabling gtd-flow or the setting removes them; no host = normal load | Task 14 #1–4 (user-reported) + apiBridge tests | ✅ |
+| 7 | 401 without key; 400 for bad parameters | Smoke run 1 | ✅ |
+
+| Original ask | Delivered by | Verified |
+|---|---|---|
+| Tasks due now → x days | `gtd_query_tasks {dueWithin: x}` (overdue included per GTD default); `{dueFrom, dueTo}` for a strict range; `gtd_forecast` | Task 14 #5 |
+| Overdue tasks | `gtd_query_tasks {overdue: true}` | Task 14 #6 |
+| Projects | `gtd_list_projects` | Task 14 #7 |
+| Tasks for a project | `gtd_get_project` | Task 14 #8 |
