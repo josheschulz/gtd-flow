@@ -183,7 +183,7 @@ Conventions:
 
 ### Phase 4: Should-have views and state
 
-- [ ] **Task 15:** Add V3 `gtd_review` and V4 `gtd_inbox` to the operations table.
+- [x] **Task 15:** Add V3 `gtd_review` and V4 `gtd_inbox` to the operations table.
   - **Verification:** unit tests check that V3's `dueForReview` equals `projectNotes.filter(isDueForReview)` in Review-view order, that `stale` uses `settings.staleAfterDays` and `ctx.ctime`, and that V4 matches `inboxGroups`. The smoke script is extended and passes.
   - **Estimated Time:** 1 h
 

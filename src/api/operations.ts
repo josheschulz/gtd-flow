@@ -1,7 +1,7 @@
 import { z, ZodRawShape } from "zod";
 import { inboxGroups, projectNotes, taskContainers } from "../selectors";
-import { addInterval, availableTasks, forecast } from "../engine";
-import { stalledState } from "../stalled";
+import { addInterval, availableTasks, forecast, isDueForReview } from "../engine";
+import { daysSinceProgress, isStale, stalledState } from "../stalled";
 import { applySavedOrder } from "../ordering";
 import { inFolder } from "../perspectives";
 import { ApiContext } from "./context";
@@ -277,4 +277,75 @@ const forecastOp = op({
   },
 });
 
-export const OPERATIONS: Operation[] = [listProjects, getProject, queryTasksOp, nextActions, forecastOp];
+// --- V3 ---------------------------------------------------------------------
+
+const review = op({
+  name: "gtd_review",
+  route: "/gtd/review/",
+  title: "GTD review",
+  description:
+    "What a GTD weekly review should look at, as gtd-flow sees it: active projects due for review (by their review " +
+    "interval, oldest review first), stalled projects (nothing available, with the reason), and stale projects " +
+    "(nothing completed or dropped for the user's staleness threshold, staleAfterDays; 0 disables staleness).",
+  input: {},
+  output: {
+    ...today,
+    staleAfterDays: z.number().int(),
+    dueForReview: z.array(projectSummarySchema),
+    stalled: z.array(projectSummarySchema),
+    stale: z.array(z.object({ project: projectSummarySchema, daysSinceProgress: z.number().int() })),
+  },
+  run(ctx) {
+    const avail = new Availability(ctx.today);
+    const notes = projectNotes(ctx.snapshot);
+    const days = ctx.settings.staleAfterDays;
+    const summary = (p: (typeof notes)[number]) => toProjectSummary(p, ctx, avail);
+    return ok({
+      today: ctx.today,
+      staleAfterDays: days,
+      dueForReview: notes
+        .filter((p) => isDueForReview(p, ctx.today))
+        .sort((a, b) => (a.lastReviewed ?? "").localeCompare(b.lastReviewed ?? ""))
+        .map(summary),
+      stalled: notes.filter((p) => stalledState(p, ctx.today)).map(summary),
+      stale: notes
+        .filter((p) => isStale(p, ctx.today, days, ctx.ctime(p.path)))
+        .map((p) => ({ project: summary(p), daysSinceProgress: daysSinceProgress(p, ctx.today, ctx.ctime(p.path)) ?? 0 })),
+    });
+  },
+});
+
+// --- V4 ---------------------------------------------------------------------
+
+const inbox = op({
+  name: "gtd_inbox",
+  route: "/gtd/inbox/",
+  title: "GTD inbox",
+  description:
+    "Untriaged open tasks: tasks in notes that are not projects, grouped by note, as in gtd-flow's Next Actions inbox. " +
+    "By default it follows the user's view settings: in every-note inbox mode, tasks that already have a written 📅 " +
+    "due date are left out (they surface in the forecast instead), and someday-tagged tasks are hidden when the user " +
+    "hides them. includeDated / includeSomeday override that.",
+  input: {
+    includeDated: z.boolean().optional().describe("also list inbox tasks that already have a due date"),
+    includeSomeday: z.boolean().optional().describe("also list someday-tagged inbox tasks"),
+  },
+  output: {
+    ...today,
+    count: z.number().int(),
+    notes: z.array(z.object({ note: containerRefSchema, tasks: z.array(taskSchema) })),
+  },
+  run(ctx, args) {
+    const s = ctx.settings;
+    const skipDated = args.includeDated === undefined ? s.inboxScope === "vault" : !args.includeDated;
+    const skipSomeday = args.includeSomeday === undefined ? s.hideSomedayInNextActions : !args.includeSomeday;
+    const avail = new Availability(ctx.today);
+    const notes = inboxGroups(ctx.snapshot, skipDated, skipSomeday).map((g) => ({
+      note: { name: g.note.name, path: g.note.path, kind: "inbox" as const },
+      tasks: g.tasks.map((t) => toTaskDto(t, g.note, ctx, avail)),
+    }));
+    return ok({ today: ctx.today, count: notes.reduce((n, g) => n + g.tasks.length, 0), notes });
+  },
+});
+
+export const OPERATIONS: Operation[] = [listProjects, getProject, queryTasksOp, nextActions, forecastOp, review, inbox];

@@ -71,3 +71,7 @@
 - **Verification:** `tsc` OK; `npm run build` OK; tests 392/392 (the toggle path enable→disable→enable is covered in apiBridge tests).
 - **Wiring:** `setUpApi()` at the end of `onload`; re-registers on `obsidian-local-rest-api:loaded` when enabled; `onunload` unregisters. `syncApi()` runs after every `saveSettings()`, and only registers/unregisters when the setting and the registration state disagree (no tool-list churn on unrelated settings). `exposeApi` (default true) is in both the 1.13+ declarative settings and the `display()` fallback.
 - **Bundle:** main.js 175,342 → 333,241 B (+158 KB). Almost all of it is zod, bundled unminified (gtd-flow doesn't minify, as is usual for community-plugin review; minified zod would be ~62 KB). zod is required by the host's tool contract; accepted.
+
+## Task 15: Views V3 review, V4 inbox
+- **Status:** ✅ Pass (unit). Live check is in the Task 13/19 smoke run (the script picks up the optional views when they're listed).
+- **Verification:** `tests/apiViews.test.ts` → 15/15: review due list == `isDueForReview` in oldest-first order; stalled == `stalledState`; stale == `isStale(…, staleAfterDays, ctime)`, empty when staleAfterDays = 0; inbox default == the Next Actions inbox; `includeDated`/`includeSomeday` == `inboxGroups(…, false, false)`. Full suite green; tsc OK.

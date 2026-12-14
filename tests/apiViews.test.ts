@@ -3,9 +3,9 @@ import { z } from "zod";
 import { fixtureContext, FIXTURE_SETTINGS, TODAY } from "./apiFixtures";
 import { OPERATIONS } from "../src/api/operations";
 import { ApiContext } from "../src/api/context";
-import { availableTasks, forecast } from "../src/engine";
+import { availableTasks, forecast, isDueForReview } from "../src/engine";
 import { inboxGroups, projectNotes, taskContainers } from "../src/selectors";
-import { stalledState } from "../src/stalled";
+import { isStale, stalledState } from "../src/stalled";
 import { taskId } from "../src/api/dto";
 
 function run(name: string, ctx: ApiContext, args: Record<string, unknown> = {}): any {
@@ -72,5 +72,52 @@ describe("gtd_forecast", () => {
   it("rejects days out of range", () => {
     const o = OPERATIONS.find((x) => x.name === "gtd_forecast")!;
     expect(z.object(o.input).safeParse({ days: 91 }).success).toBe(false);
+  });
+});
+
+describe("gtd_review", () => {
+  const ctx = fixtureContext();
+  const d = run("gtd_review", ctx);
+
+  it("due for review matches isDueForReview, oldest review first", () => {
+    expect(d.dueForReview.map((p: any) => p.name)).toEqual(
+      projectNotes(ctx.snapshot).filter((p) => isDueForReview(p, TODAY)).map((p) => p.name)
+    );
+    expect(d.dueForReview.map((p: any) => p.name)).toEqual(["Launch"]);
+  });
+
+  it("stalled matches stalledState", () => {
+    expect(d.stalled.map((p: any) => p.name)).toEqual(["Taxes", "Empty"]);
+  });
+
+  it("stale uses staleAfterDays and the note creation date as baseline", () => {
+    // ctime 2026-01-01 → ~161 days; projects that closed something recently are not stale
+    expect(d.staleAfterDays).toBe(30);
+    expect(d.stale.map((s: any) => s.project.name)).toEqual(
+      projectNotes(ctx.snapshot).filter((p) => isStale(p, TODAY, 30, "2026-01-01")).map((p) => p.name)
+    );
+    expect(d.stale.map((s: any) => s.project.name)).not.toContain("Launch");
+    expect(d.stale.every((s: any) => s.daysSinceProgress >= 30)).toBe(true);
+    const off = fixtureContext({ settings: { ...FIXTURE_SETTINGS, staleAfterDays: 0 } });
+    expect(run("gtd_review", off).stale).toEqual([]);
+  });
+});
+
+describe("gtd_inbox", () => {
+  const ctx = fixtureContext();
+
+  it("defaults to the Next Actions inbox", () => {
+    const d = run("gtd_inbox", ctx);
+    const na = run("gtd_next_actions", ctx);
+    expect(d.notes).toEqual(na.inbox);
+    expect(d.count).toBe(3);
+  });
+
+  it("includeDated and includeSomeday widen it", () => {
+    const d = run("gtd_inbox", ctx, { includeDated: true, includeSomeday: true });
+    expect(d.notes.flatMap((n: any) => n.tasks.map((t: any) => t.text))).toEqual(
+      inboxGroups(ctx.snapshot, false, false).flatMap((g) => g.tasks.map((t) => t.text))
+    );
+    expect(d.count).toBe(5);
   });
 });
