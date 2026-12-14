@@ -31,3 +31,12 @@
 - **Status:** ✅ Pass
 - **Verification:** `npx vitest run tests/apiQuery.test.ts` → 16/16; tsc OK
 - **Design note (refines proposal):** gtd-flow itself treats action-group headers (parents with open subtasks) inconsistently: `runPerspective` and `forecast` include them, `overdueCount` excludes them (`datedActionable`). To keep both parity guarantees, `dueWithin`/`dueFrom`/`dueTo` follow perspectives (headers included) and `overdue` follows the badge (headers excluded). Documented in the tool description (Task 7) and MANUAL (Task 18).
+
+## Task 6: Parity tests
+- **Status:** ✅ Pass
+- **Verification:** `npx vitest run tests/apiParity.test.ts` → 13/13
+  - 5 default perspectives: identical task ids
+  - 960-perspective matrix (availableOnly × flagged × important × done × someday mode × dueWithin {0,1,3,30} × {tag/folder/project} variants): identical ids, >50 non-empty
+  - groupBy project/tag/due: identical keys and sizes
+  - `queryTasks({overdue:true}).count === overdueCount(...)`
+  - `dueWithin N` id set **equals** Forecast's non-preview `due` items for N ∈ {1,3,7,30}; N=0 checked as `dueTo: today`

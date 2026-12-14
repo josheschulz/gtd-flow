@@ -83,7 +83,7 @@ Conventions:
     - `groupBy` on each key.
   - **Estimated Time:** 1.5 h
 
-- [ ] **Task 6:** Parity tests in `tests/apiParity.test.ts`. Map each `Perspective` to a `TaskQuery` (`perspectiveToQuery`, exported from `query.ts` for V5).
+- [x] **Task 6:** Parity tests in `tests/apiParity.test.ts`. Map each `Perspective` to a `TaskQuery` (`perspectiveToQuery`, exported from `query.ts` for V5).
   - **Verification:**
     - For every `DEFAULT_PERSPECTIVES` entry, and for a generated matrix of `{availableOnly, flagged, important, tag, folder, dueWithin, somedayMode, done}`, the task ids from `queryTasks` equal the ids from `runPerspective`.
     - `queryTasks({overdue:true}).count === overdueCount(taskContainers(snapshot), TODAY)`.
