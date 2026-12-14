@@ -31,7 +31,7 @@ Conventions:
 
 ### Phase 1: Pure core (no Obsidian, no host)
 
-- [ ] **Task 2:** `src/api/context.ts`: the `ApiContext` type.
+- [x] **Task 2:** `src/api/context.ts`: the `ApiContext` type.
 
   ```
   { snapshot: Project[]; get(path): Project|undefined; brokenLinks; today: string;
