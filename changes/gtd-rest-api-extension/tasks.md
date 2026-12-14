@@ -165,7 +165,7 @@ Conventions:
   - **Verification:** run `npm run deploy` to a test vault, then run the script; it exits 0. Paste the output into `validation_log.md`.
   - **Estimated Time:** 1 h
 
-- [ ] **Task 14:** Manual lifecycle and client check in Obsidian. This covers acceptance criteria 6 and 7:
+- [x] **Task 14:** Manual lifecycle and client check in Obsidian. This covers acceptance criteria 6 and 7:
   - Disable and re-enable Local REST API → the tools return.
   - Disable gtd-flow → the tools are gone.
   - Turn the setting off → the tools are gone.

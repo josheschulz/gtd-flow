@@ -100,3 +100,7 @@
 
 - **Run 2 (after the fix):** user reported "All tests passed". The output wasn't pasted into the session. With the script fixed, this run also covers `tools/list` (all gtd_* tools listed, all read-only, all with outputSchema) and REST == MCP parity for gtd_review, gtd_inbox, gtd_list_perspectives and gtd_done.
 - **Status:** ✅ Pass (as reported by the user)
+
+## Task 14: Manual lifecycle and Claude check
+- **Status:** ✅ Pass (user-reported: "these all worked correctly")
+- **Covered:** (1) tools survive a Local REST API off/on; (2) setting off removes tools and routes, on restores them; (3) disabling gtd-flow removes them, re-enabling restores them; (4) startup with the host disabled gives no console errors; (5) "due in the next 5 days" → `gtd_query_tasks {dueWithin: 5}`; (6) "overdue" matches the status-bar badge; (7) "list my projects" → `gtd_list_projects`; (8) "tasks for Agentic Frameworks" → `gtd_get_project`.
