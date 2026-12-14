@@ -103,7 +103,7 @@ Conventions:
     - the descriptions mention `dueWithin`.
   - **Estimated Time:** 1.5 h
 
-- [ ] **Task 8:** Add views V1 (`gtd_next_actions`) and V2 (`gtd_forecast`, `days` from 0 to 90, default 7) to the operations table.
+- [x] **Task 8:** Add views V1 (`gtd_next_actions`) and V2 (`gtd_forecast`, `days` from 0 to 90, default 7) to the operations table.
   - **Verification:** unit tests check that:
     - V1's projects equal `projectNotes` filtered to those with `availableTasks` not empty, and that each project's task ids match;
     - V1's `inbox` equals `inboxGroups(snapshot, true, settings.hideSomedayInNextActions)` (confirm in `nextActionsView.ts` which skip flags the view passes, and mirror them);

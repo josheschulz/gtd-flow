@@ -111,6 +111,8 @@ export const FIXTURE_SETTINGS: ApiSettings = {
   inboxScope: "vault",
   hideSomedayInNextActions: true,
   forecastDays: 7,
+  projectSort: "alpha",
+  projectOrder: [],
 };
 
 export function fixtureContext(over: Partial<ApiContext> = {}): ApiContext {

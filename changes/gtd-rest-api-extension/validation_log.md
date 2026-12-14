@@ -45,3 +45,8 @@
 - **Status:** ✅ Pass (one tsc fix: `fail()` narrowed to the failure branch)
 - **Verification:** `npx vitest run tests/apiOperations.test.ts` → 12/12, every result parsed against its own output schema; tsc OK; full suite 362/362
 - **Notes:** routes use the host's trailing-slash convention (`/gtd/tasks/`); Express matches with or without it. `groupBy` returns `groups: [{key, ids}]` pointing into the flat `tasks` list instead of duplicating task objects.
+
+## Task 8: Views V1 next actions, V2 forecast
+- **Status:** ✅ Pass
+- **Verification:** `npx vitest run tests/apiViews.test.ts` → 10/10; full suite 372/372; tsc OK
+- **Notes:** confirmed the Next Actions view calls `inboxGroups(snapshot, inboxScope === "vault", hideSomedayInNextActions)`; the API mirrors it. Added `projectSort`/`projectOrder` to ApiSettings so V1 follows the user's project order (alpha/folder/manual) via the pure `applySavedOrder`. V2 equals `forecast()` item for item for 0/3/7/30 days.

@@ -1,10 +1,13 @@
 import { z, ZodRawShape } from "zod";
-import { projectNotes } from "../selectors";
+import { inboxGroups, projectNotes, taskContainers } from "../selectors";
+import { addInterval, availableTasks, forecast } from "../engine";
+import { stalledState } from "../stalled";
+import { applySavedOrder } from "../ordering";
 import { inFolder } from "../perspectives";
 import { ApiContext } from "./context";
 import { Availability, toProjectSummary, toTaskDto } from "./dto";
 import { groupItems, queryTasks, resolveProject, TaskQuery } from "./query";
-import { groupSchema, isoDate, projectSummarySchema, taskSchema } from "./schemas";
+import { containerRefSchema, groupSchema, isoDate, projectSummarySchema, taskSchema } from "./schemas";
 
 // The GTD Flow API: one entry per operation. The bridge turns every entry into
 // an MCP tool and a REST route, and the OpenAPI document is generated from the
@@ -178,4 +181,100 @@ const queryTasksOp = op({
   },
 });
 
-export const OPERATIONS: Operation[] = [listProjects, getProject, queryTasksOp];
+// --- V1 ---------------------------------------------------------------------
+
+const brokenLinkSchema = z.object({ path: z.string(), name: z.string(), link: z.string(), reason: z.string() });
+
+const nextActions = op({
+  name: "gtd_next_actions",
+  route: "/gtd/next-actions/",
+  title: "GTD next actions",
+  description:
+    "gtd-flow's Next Actions view: what can be done right now. Returns the inbox (untriaged open tasks grouped by " +
+    "note), flagged available tasks, every active project that has available tasks with those tasks (in the user's " +
+    "project order), stalled projects with the reason, and member notes whose project link is broken. Use this for " +
+    "\"what should I work on?\"; use gtd_query_tasks for date questions.",
+  input: {},
+  output: {
+    ...today,
+    inbox: z.array(z.object({ note: containerRefSchema, tasks: z.array(taskSchema) })),
+    flagged: z.array(taskSchema),
+    projects: z.array(z.object({ project: projectSummarySchema, tasks: z.array(taskSchema) })),
+    stalled: z.array(projectSummarySchema),
+    brokenLinks: z.array(brokenLinkSchema),
+  },
+  run(ctx) {
+    const s = ctx.settings;
+    const avail = new Availability(ctx.today);
+    const notes = projectNotes(ctx.snapshot);
+    let groups = notes
+      .map((p) => ({ project: p, tasks: availableTasks(p, ctx.today) }))
+      .filter((g) => g.tasks.length > 0)
+      .sort((a, b) =>
+        s.projectSort === "folder" ? a.project.path.localeCompare(b.project.path) : a.project.name.localeCompare(b.project.name)
+      );
+    if (s.projectSort === "manual") groups = applySavedOrder(groups, (g) => g.project.path, s.projectOrder);
+
+    const inbox = inboxGroups(ctx.snapshot, s.inboxScope === "vault", s.hideSomedayInNextActions).map((g) => ({
+      note: { name: g.note.name, path: g.note.path, kind: "inbox" as const },
+      tasks: g.tasks.map((t) => toTaskDto(t, g.note, ctx, avail)),
+    }));
+    const flagged = groups.flatMap((g) =>
+      g.tasks.filter((t) => t.tags.includes(s.flagTag)).map((t) => toTaskDto(t, g.project, ctx, avail))
+    );
+    return ok({
+      today: ctx.today,
+      inbox,
+      flagged,
+      projects: groups.map((g) => ({
+        project: toProjectSummary(g.project, ctx, avail),
+        tasks: g.tasks.map((t) => toTaskDto(t, g.project, ctx, avail)),
+      })),
+      stalled: notes.filter((p) => stalledState(p, ctx.today)).map((p) => toProjectSummary(p, ctx, avail)),
+      brokenLinks: ctx.brokenLinks.map((b) => ({ path: b.path, name: b.name, link: b.link, reason: b.reason })),
+    });
+  },
+});
+
+// --- V2 ---------------------------------------------------------------------
+
+const forecastItemSchema = z.object({
+  kind: z.enum(["due", "becomes-available"]),
+  preview: z.boolean().describe("a 🔁 next-occurrence preview, not a real task"),
+  available: z.boolean(),
+  task: taskSchema,
+});
+
+const forecastOp = op({
+  name: "gtd_forecast",
+  route: "/gtd/forecast/",
+  title: "GTD forecast",
+  description:
+    "gtd-flow's Forecast view: day by day from today, what is due and what becomes available (defer date reached). " +
+    "Overdue tasks are shown on today, as in the view. Blocked tasks with a due date are included with available=false. " +
+    "Repeating tasks may add a preview of their next occurrence (preview=true). days defaults to the user's Forecast setting.",
+  input: { days: z.number().int().min(0).max(90).optional().describe("days ahead of today; default the user's setting (usually 7)") },
+  output: {
+    ...today,
+    from: isoDate,
+    to: isoDate,
+    days: z.array(z.object({ date: isoDate, items: z.array(forecastItemSchema) })),
+  },
+  run(ctx, args) {
+    const n = args.days ?? ctx.settings.forecastDays;
+    const avail = new Availability(ctx.today);
+    const byDate = new Map<string, z.infer<typeof forecastItemSchema>[]>();
+    for (const it of forecast(taskContainers(ctx.snapshot), ctx.today, n)) {
+      if (!byDate.has(it.date)) byDate.set(it.date, []);
+      byDate.get(it.date)!.push({ kind: it.kind, preview: !!it.preview, available: it.available, task: toTaskDto(it.task, it.project, ctx, avail) });
+    }
+    return ok({
+      today: ctx.today,
+      from: ctx.today,
+      to: addInterval(ctx.today, `${n}d`) ?? ctx.today,
+      days: [...byDate.entries()].map(([date, items]) => ({ date, items })),
+    });
+  },
+});
+
+export const OPERATIONS: Operation[] = [listProjects, getProject, queryTasksOp, nextActions, forecastOp];

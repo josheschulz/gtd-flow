@@ -16,6 +16,8 @@ export type ApiSettings = Pick<
   | "inboxScope"
   | "hideSomedayInNextActions"
   | "forecastDays"
+  | "projectSort"
+  | "projectOrder"
 >;
 
 export interface ApiContext {
