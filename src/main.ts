@@ -1,4 +1,5 @@
-import { MarkdownView, Plugin, TFile, normalizePath, Notice, WorkspaceLeaf, setIcon } from "obsidian";
+import { Events, MarkdownView, Plugin, TFile, normalizePath, Notice, WorkspaceLeaf, setIcon } from "obsidian";
+import { getAPI } from "obsidian-local-rest-api";
 import { GtdSettings, DEFAULT_SETTINGS, GtdSettingTab } from "./settings";
 import { TaskIndex, memberLink } from "./taskIndex";
 import { assemble, NoteRecord } from "./projectAssembly";
@@ -28,10 +29,13 @@ import { registerIntegrations } from "./integrations";
 import { explorerStyles, resolveStyle, applyPill } from "./projectColors";
 import { statusBlockText, upsertStatusBlock } from "./statusBlock";
 import { projectGanttSource } from "./gantt";
+import { GtdApiBridge } from "./api/bridge";
+import type { ApiContext } from "./api/context";
 
 export default class GtdFlowPlugin extends Plugin {
   settings!: GtdSettings;
   index!: TaskIndex;
+  apiBridge!: GtdApiBridge;
   private notified = new Set<string>(); // keys already notified this day
   private notifyDay = "";
 
@@ -80,6 +84,54 @@ export default class GtdFlowPlugin extends Plugin {
     registerCommands(this);
     registerMenus(this);
     registerIntegrations(this);
+    this.setUpApi();
+  }
+
+  onunload() {
+    this.apiBridge?.unregister();
+  }
+
+  // The read-only GTD Flow API, published through Local REST API when that
+  // plugin is present. It must be registered again each time the host (re)loads,
+  // which it announces with a workspace event; registering also runs here in
+  // case the host loaded first.
+  private setUpApi() {
+    this.apiBridge = new GtdApiBridge({
+      getApi: () => getAPI(this.app, this.manifest, 3),
+      context: () => this.apiContext(),
+      ready: this.index.ready,
+      state: () => ({ indexReady: this.index.ready.isReady }),
+      log: (message, err) => console.warn(`GTD Flow: ${message}`, err ?? ""),
+    });
+    this.registerEvent(
+      // not in obsidian's typings: a custom event the Local REST API plugin triggers
+      (this.app.workspace as unknown as Events).on("obsidian-local-rest-api:loaded", () => {
+        if (this.settings.exposeApi) this.apiBridge.register();
+      })
+    );
+    this.syncApi();
+  }
+
+  // register/unregister to match the setting; a no-op when already in step, so
+  // unrelated settings changes don't churn MCP clients' tool lists
+  syncApi() {
+    if (!this.apiBridge) return;
+    if (this.settings.exposeApi && !this.apiBridge.registered) this.apiBridge.register();
+    else if (!this.settings.exposeApi && this.apiBridge.registered) this.apiBridge.unregister();
+  }
+
+  apiContext(): ApiContext {
+    return {
+      snapshot: this.index.snapshot(),
+      get: (path) => this.index.get(path),
+      brokenLinks: this.index.brokenLinks(),
+      today: todayISO(),
+      settings: this.settings,
+      ctime: (path) => {
+        const f = this.app.vault.getFileByPath(path);
+        return f ? new Date(f.stat.ctime).toISOString().slice(0, 10) : undefined;
+      },
+    };
   }
 
   // Write (or clear) the stalled tag in each active project's frontmatter, so a
@@ -441,6 +493,7 @@ export default class GtdFlowPlugin extends Plugin {
     setSomedayTag(this.settings.somedayTag);
     setSystemTags([this.settings.flagTag, this.settings.importantTag, this.settings.somedayTag]);
     await this.index.rebuild();
+    this.syncApi();
   }
 
   // persist settings (e.g. manual order) without re-indexing

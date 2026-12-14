@@ -59,6 +59,7 @@ export class GtdSettingTab extends PluginSettingTab {
       { name: "Click cycles to-do → in-progress → done", desc: "With this on, the first checkbox click marks a task in-progress [/]; the next completes it. Requires checkbox handling above.", control: { type: "toggle", key: "clickCycles" } },
       { name: "Notify about due tasks", desc: "System notification for overdue / due-today tasks while Obsidian is open.", control: { type: "toggle", key: "dueNotifications" } },
       { name: "Status block: include timeline", desc: "Add a per-project Mermaid gantt inside the project status block.", control: { type: "toggle", key: "statusBlockChart" } },
+      { name: "Expose GTD Flow API via Local REST API", desc: "Publish read-only GTD Flow tools (gtd_*) and /gtd/ routes through the Local REST API plugin, so MCP clients such as Claude can see projects, tasks, next actions and the forecast. Requires Local REST API.", control: { type: "toggle", key: "exposeApi" } },
       {
         name: "Insert captured/moved tasks at",
         desc: "Where new task lines land in a project note (always above ## Archive).",
@@ -428,6 +429,16 @@ export class GtdSettingTab extends PluginSettingTab {
       .addToggle((t) =>
         t.setValue(this.plugin.settings.statusBlockChart).onChange(async (v) => {
           this.plugin.settings.statusBlockChart = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Expose GTD Flow API via Local REST API")
+      .setDesc("Publish read-only GTD Flow tools (gtd_*) and /gtd/ routes through the Local REST API plugin, so MCP clients such as Claude can see projects, tasks, next actions and the forecast. Requires Local REST API.")
+      .addToggle((t) =>
+        t.setValue(this.plugin.settings.exposeApi).onChange(async (v) => {
+          this.plugin.settings.exposeApi = v;
           await this.plugin.saveSettings();
         })
       );

@@ -146,7 +146,7 @@ Conventions:
     - A REST handler called with a fake req/res returns 400 for `days=abc`, 404 for an unknown project, and 200 with JSON equal to the MCP `structuredContent`.
   - **Estimated Time:** 1.5 h
 
-- [ ] **Task 12:** Wire it into `src/main.ts` and the settings.
+- [x] **Task 12:** Wire it into `src/main.ts` and the settings.
   - Add `exposeApi: boolean` (default `true`) to `settingsData.ts`, with a toggle in `settings.ts` that calls `bridge.enable()` or `bridge.disable()`.
   - In `onload`: create the bridge, call `register()` if enabled, and listen for `obsidian-local-rest-api:loaded` with `this.registerEvent`.
   - In `onunload`: call `bridge.unregister()`.

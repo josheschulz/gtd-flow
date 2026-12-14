@@ -65,3 +65,9 @@
 - **Status:** ✅ Pass
 - **Verification:** `tests/apiBridge.test.ts` → 12/12 with a fake host handle: one tool + route per operation, OpenAPI once, re-register unregisters first, enable/disable/enable leaves one registration, no host = no-op, `ApiVersionUnsupportedError` caught and logged once, rollback when the host refuses, `addState` only on v4+, REST JSON == MCP `structuredContent`, 400/404 REST, `isError` MCP, 503/`isError` on the readiness timeout (fake timers). Full suite 392/392; tsc OK.
 - **Host facts checked:** the host returns the existing handle for a plugin id until it's unregistered (`requestHandler.ts:292`), so `register()` always unregisters first. The host's MCP SDK skips output-schema validation for `isError` results (`@modelcontextprotocol/server` mcp-*.cjs:1443). The host wraps our zod shapes in its own `z.object` (same zod 3.25 line). `addState` isn't in the published 5.3.0 typings, so it's feature-detected.
+
+## Task 12: main.ts + settings wiring
+- **Status:** ✅ Pass
+- **Verification:** `tsc` OK; `npm run build` OK; tests 392/392 (the toggle path enable→disable→enable is covered in apiBridge tests).
+- **Wiring:** `setUpApi()` at the end of `onload`; re-registers on `obsidian-local-rest-api:loaded` when enabled; `onunload` unregisters. `syncApi()` runs after every `saveSettings()`, and only registers/unregisters when the setting and the registration state disagree (no tool-list churn on unrelated settings). `exposeApi` (default true) is in both the 1.13+ declarative settings and the `display()` fallback.
+- **Bundle:** main.js 175,342 → 333,241 B (+158 KB). Almost all of it is zod, bundled unminified (gtd-flow doesn't minify, as is usual for community-plugin review; minified zod would be ~62 KB). zod is required by the host's tool contract; accepted.
