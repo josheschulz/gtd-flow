@@ -21,3 +21,8 @@
 - **Status:** ✅ Pass
 - **Verification:** `npx vitest run tests/apiDto.test.ts` → 9/9; tsc OK
 - **Notes:** `Availability` caches `availableTasks` per container per call. Every DTO field is always present (null when unset). Summary `overdueTasks` uses the same rule as `overdueCount`; per-project sums equal the badge.
+
+## Task 4: resolveProject
+- **Status:** ✅ Pass
+- **Verification:** `npx vitest run tests/apiResolve.test.ts` → 6/6; tsc OK
+- **Notes:** also accepts a path without `.md`; not-found returns substring near-matches as candidates.

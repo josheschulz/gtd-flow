@@ -63,7 +63,7 @@ Conventions:
     - the output survives a `JSON.parse(JSON.stringify())` round trip unchanged (no `undefined`, no cycles).
   - **Estimated Time:** 1 h
 
-- [ ] **Task 4:** `src/api/query.ts`: `resolveProject(ctx, ref)`.
+- [x] **Task 4:** `src/api/query.ts`: `resolveProject(ctx, ref)`.
   - It accepts a hub path or a member path (via `ctx.get`), or an exact name ignoring case.
   - It returns `{ok, project} | {error: "not-found" | "ambiguous", candidates}`.
   - **Verification:** unit tests for a hub path, a member path, a name in different letter case, an unknown name, and an ambiguous name (two projects with the same name in different folders).
