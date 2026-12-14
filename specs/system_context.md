@@ -1,6 +1,6 @@
 # System Context: GTD Flow
 
-Living architecture summary, updated when a change completes. Full usage: [MANUAL.md](../MANUAL.md) ("Under the hood" covers internals). Change history: [changes/](../changes/).
+Living architecture summary, updated when a change completes. Full usage: [MANUAL.md](../MANUAL.md) ("Under the hood" covers internals). Change history: [specs/archive/](archive/) (active work lives in `changes/`).
 
 ## Core model
 
@@ -8,7 +8,7 @@ Living architecture summary, updated when a change completes. Full usage: [MANUA
 - **GTD rules are pure functions over the snapshot:** `engine.ts` (availability, forecast, overdue, review), `stalled.ts`, `perspectives.ts`, `doneQuery.ts`, `selectors.ts`. The views and the API call these; neither re-implements them.
 - **Tests:** vitest over pure modules only. The `obsidian` package has no runtime code, so anything that imports it is kept thin and its logic is moved into pure helpers (for example `src/ready.ts`).
 
-## GTD Flow API (added 2026-12-14, change `gtd-rest-api-extension`)
+## GTD Flow API (added 2026-12-14; spec: [archive/gtd-rest-api-extension-20261214](archive/gtd-rest-api-extension-20261214/))
 
 A read-only API published through the **Obsidian Local REST API** plugin's extension mechanism. Local REST API is optional: without it, nothing changes.
 
