@@ -1,9 +1,9 @@
 # Implementation Tasks: GTD Flow API (Local REST API extension)
 
-**Status:** 🟡 In Progress
+**Status:** 🟢 Complete
 **Proposal:** [proposal.md](proposal.md), v2, approved 2026-12-14
 **Started:** 2026-12-14
-**Completed:** N/A
+**Completed:** 2026-12-14
 
 Conventions:
 - Every task ends with `npm test` and `npx tsc -noEmit -skipLibCheck` both green, on top of its own verification step.
