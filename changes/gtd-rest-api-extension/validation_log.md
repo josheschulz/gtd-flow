@@ -86,3 +86,9 @@
 - **Status:** ✅ Pass (unit; the live `GET /` check is in the smoke run)
 - **Verification:** `tests/apiState.test.ts`: counters equal the operations' own counts (projects == list_projects, overdue == query overdue == badge, inbox == gtd_inbox); bridge tests already cover `addState` only on v4+ and `read()` returning the cached object. Full suite 411/411; tsc OK.
 - **Wiring:** `main.ts` recomputes `apiState` on the index's `changed` event (registered with `registerEvent`); the bridge's `state()` returns the cached object.
+
+## Task 18: Documentation
+- **Status:** ✅ Pass
+- **Verification:** `tests/apiDocs.test.ts` checks that every operation's tool name and `GET <route>` appear in MANUAL.md (1/1); full suite green.
+- **Changes:** MANUAL gets a new "GTD Flow API (MCP and REST)" section (setup, tool/route table, the query filter table with GTD-default semantics, task fields, errors, state, OpenAPI, smoke script, limitations), plus a TOC link, a "How do I…?" row and a settings-reference row. README gets a feature-highlights bullet.
+- **Self-review fix:** the first draft said on-hold projects show up with `someday: include`; the code (same as `runPerspective`) never includes on-hold projects. Corrected.

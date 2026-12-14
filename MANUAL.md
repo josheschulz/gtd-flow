@@ -5,7 +5,7 @@ GTD for Obsidian: projects with real next-action logic, defer dates, forecast an
 - [Quick start](#quick-start)
 - [How do I…?](#how-do-i) — task-oriented index of every feature
 - [Concepts](#concepts) · [Writing tasks](#writing-tasks) · [The views](#the-views)
-- [Capture and triage](#capture-and-triage) · [Keeping it tidy](#keeping-it-tidy) · [Reporting](#reporting)
+- [Capture and triage](#capture-and-triage) · [Keeping it tidy](#keeping-it-tidy) · [Reporting](#reporting) · [GTD Flow API](#gtd-flow-api-mcp-and-rest)
 - [Settings reference](#settings-reference) · [With the Tasks plugin](#with-the-tasks-plugin) · [Appearance](#appearance)
 - [Under the hood](#under-the-hood) · [Development](#development)
 
@@ -56,6 +56,7 @@ GTD for Obsidian: projects with real next-action logic, defer dates, forecast an
 | Put a finished project away | **Archive current project**, or **Archive all done projects** in bulk |
 | **See it all on a timeline** | **Timeline** view (Day / Week / Month) |
 | Know if something is overdue | The status-bar badge, and optional system notifications |
+| **Ask Claude (or a script) about my tasks** | Install Local REST API; GTD Flow adds `gtd_*` [MCP tools and REST routes](#gtd-flow-api-mcp-and-rest) |
 
 ## Concepts
 
@@ -307,6 +308,70 @@ limit: 50
 
 **Export done report** opens a modal (period, project filter, grouping, dropped/archived toggles) and writes a static note next to your inbox, e.g. `Done 2026-07-06 to 2026-07-12.md`. Plain checklist Markdown, readable with the plugin disabled — good for sharing "what I shipped" or freezing a record after a review.
 
+## GTD Flow API (MCP and REST)
+
+With the [Local REST API](https://github.com/coddingtonbear/obsidian-local-rest-api) plugin installed, GTD Flow publishes a **read-only API** over your projects and tasks. AI assistants connected through its MCP server (Claude Desktop, Claude Code, a claude.ai custom connector) get `gtd_*` tools, and scripts get matching `GET /gtd/…` routes. Both return the same JSON, computed by the same rules as the views, so the API's "overdue" is the status-bar badge's number and its forecast is the Forecast view's.
+
+**Setup:** install and enable Local REST API, then leave **Expose GTD Flow API via Local REST API** on (the default). The tools appear whenever both plugins are enabled. They're registered again automatically when Local REST API reloads, and removed when GTD Flow is disabled or the setting is turned off. Every route needs the Local REST API key (`Authorization: Bearer <key>`), and nothing in the API writes to your notes.
+
+| MCP tool | REST route | What it returns |
+|---|---|---|
+| `gtd_list_projects` | `GET /gtd/projects/?status=&folder=` | Projects (active by default; `status=all` for everything), each with flow, open/available/overdue counts, next action, stalled reason and review state |
+| `gtd_get_project` | `GET /gtd/project/?project=&includeDone=` | One project and its tasks in note order, member notes included, each marked available or not |
+| `gtd_query_tasks` | `GET /gtd/tasks/?…` | Any task question: see the filters below |
+| `gtd_next_actions` | `GET /gtd/next-actions/` | The Next Actions view: inbox, flagged, available tasks per project, stalled projects, broken project links |
+| `gtd_forecast` | `GET /gtd/forecast/?days=` | The Forecast view, day by day (overdue shown on today) |
+| `gtd_review` | `GET /gtd/review/` | Projects due for review, stalled projects, stale projects |
+| `gtd_inbox` | `GET /gtd/inbox/?includeDated=&includeSomeday=` | Untriaged inbox tasks by note |
+| `gtd_list_perspectives` | `GET /gtd/perspectives/` | Your saved perspectives and their filters |
+| `gtd_run_perspective` | `GET /gtd/perspectives/run/?name=` | A perspective's results, grouped as configured |
+| `gtd_done` | `GET /gtd/done/?range=&from=&to=&project=&includeDropped=&group=` | What got closed in a period, like a [`gtd-done` block](#done-queries) |
+
+`project` accepts the project note's path, any member note's path, or the exact project name (any case). An ambiguous name is refused with the candidate paths rather than guessed.
+
+### Task queries
+
+`gtd_query_tasks` is the Perspective filter model with date ranges added. Every field is optional:
+
+| Filter | Meaning |
+|---|---|
+| `state` | `open` (default) or `done` |
+| `project`, `folder` | One project / projects under a folder |
+| `tag` | A context; `home` also matches `home/…` |
+| `flagged`, `important` | Only flagged / important tasks |
+| `availableOnly` | Only tasks GTD Flow considers available now (sequential order, defer dates, action groups) |
+| `someday` | `exclude` (default), `include` or `only` |
+| `dueWithin` | Due within N days **including overdue**, like the *Due soon* perspective |
+| `dueFrom`, `dueTo` | An exact due-date range (inclusive), which leaves overdue out unless the range reaches back |
+| `overdue` | Due before today, counted exactly like the overdue badge |
+| `hasDue` | With / without a due date |
+| `sort`, `groupBy`, `limit` | `due`/`project`/`note`; `project`/`tag`/`due`; default 500 |
+
+So "what's due this week?" is `{dueWithin: 7}` (GTD convention: overdue work is still due), "what's overdue?" is `{overdue: true}`, and "what can I do at home right now?" is `{tag: "home", availableOnly: true}`. With `state: "done"`, the date filters apply to the completion date.
+
+Two details follow GTD Flow's own views exactly:
+- An action-group header that still has open subtasks counts as due for `dueWithin`/`dueFrom`/`dueTo`, as in perspectives and Forecast. It isn't counted as overdue, as with the badge.
+- Open work comes from active projects and inbox notes. Someday projects' tasks appear only with `someday: include` or `only`. On-hold projects are left out of task queries, as they are of every view, but `gtd_get_project` still shows their tasks.
+
+### What a task looks like
+
+Every task carries `id` (`path:line`), `text`, `path` (the note the line is in), `line`, `project` (`{name, path, kind: "project"|"inbox"}`), `status` (`todo`, `in-progress`, `done`, `dropped`), `available`, `due`, `dueFromFile`, `overdue`, `defer`, `startTime`, `durationMin`, `repeat`, `flagged`, `important`, `someday`, `tags`, `completedOn`, `cancelledOn` and `reason`. Missing values are `null`, never absent.
+
+### Errors and status
+
+| Situation | REST | MCP |
+|---|---|---|
+| Bad parameter | `400` | `isError` result |
+| No such project / perspective | `404` (with near matches) | `isError` result |
+| Ambiguous project name | `409` (with candidates) | `isError` result |
+| GTD Flow still indexing at startup (waits up to 10 s first) | `503` | `isError` result |
+
+On Local REST API versions with extension state, the authenticated `GET /` also reports `state["gtd-flow"]`: `indexReady`, active `projects`, `overdue`, `dueToday` and `inbox` counts.
+
+The full schema is published in Local REST API's `/openapi.yaml` under the **GTD Flow** tag. `scripts/smoke-api.sh` exercises every route against a running vault (`OBSIDIAN_API_KEY=… scripts/smoke-api.sh`).
+
+**Not included yet:** writing (completing, capturing, rescheduling), archived project notes in `gtd_done`, and the Timeline.
+
 ## Settings reference
 
 | Setting | Default | What it does |
@@ -331,6 +396,7 @@ limit: 50
 | Click cycles to-do → in-progress → done | off | First click sets `[/]` |
 | Notify about due tasks | on | System notification for overdue / due today |
 | Status block: include timeline | off | Embed a Gantt in the status block |
+| Expose GTD Flow API via Local REST API | on | Publish the read-only [`gtd_*` tools and `/gtd/` routes](#gtd-flow-api-mcp-and-rest) when Local REST API is installed |
 | Day starts at / Day ends at | `09:00` / `22:00` | Day-timeline window |
 | Default task duration (minutes) | `30` | Used when a task has no `⏱` |
 | Perspectives | 5 built-ins | The perspective editor |

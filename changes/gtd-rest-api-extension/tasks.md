@@ -200,7 +200,7 @@ Conventions:
 
 ### Phase 5: Documentation and close-out
 
-- [ ] **Task 18:** Add a "GTD Flow API" section to `MANUAL.md` covering:
+- [x] **Task 18:** Add a "GTD Flow API" section to `MANUAL.md` covering:
   - setup (install Local REST API; the setting)
   - a table of tools and routes
   - the Task and ProjectSummary fields
