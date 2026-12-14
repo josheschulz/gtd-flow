@@ -69,7 +69,7 @@ Conventions:
   - **Verification:** unit tests for a hub path, a member path, a name in different letter case, an unknown name, and an ambiguous name (two projects with the same name in different folders).
   - **Estimated Time:** 30 min
 
-- [ ] **Task 5:** `src/api/query.ts`: `queryTasks(ctx, q)`, covering every field in proposal § A3.
+- [x] **Task 5:** `src/api/query.ts`: `queryTasks(ctx, q)`, covering every field in proposal § A3.
   - The open-task pool follows `runPerspective`: active containers, and the someday mode.
   - Date filters require `datedActionable`.
   - `state: "done"` uses `completedOn`/`cancelledOn` for the dates.

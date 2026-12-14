@@ -26,3 +26,8 @@
 - **Status:** ✅ Pass
 - **Verification:** `npx vitest run tests/apiResolve.test.ts` → 6/6; tsc OK
 - **Notes:** also accepts a path without `.md`; not-found returns substring near-matches as candidates.
+
+## Task 5: queryTasks
+- **Status:** ✅ Pass
+- **Verification:** `npx vitest run tests/apiQuery.test.ts` → 16/16; tsc OK
+- **Design note (refines proposal):** gtd-flow itself treats action-group headers (parents with open subtasks) inconsistently: `runPerspective` and `forecast` include them, `overdueCount` excludes them (`datedActionable`). To keep both parity guarantees, `dueWithin`/`dueFrom`/`dueTo` follow perspectives (headers included) and `overdue` follows the badge (headers excluded). Documented in the tool description (Task 7) and MANUAL (Task 18).
