@@ -4,3 +4,10 @@
 - **Status:** ✅ Pass
 - **Verification:** `npm test` → 29 files / 301 tests passed; `npm run build` clean; main.js = 175,342 bytes
 - **Branch:** `gtd-api-extension` from `vault-wide-inbox`
+
+## Task 1: Dependencies
+- **Status:** ✅ Pass (2nd attempt)
+- **Attempt 1:** `npm install zod` OK; `npm install -D obsidian-local-rest-api` → ERESOLVE. Pre-existing conflict: `obsidian@latest` (1.16.0 on the registry) peers `@codemirror/state@6.7.6`, gtd-flow pins 6.5.0.
+- **Attempt 2:** `npm install --legacy-peer-deps -D obsidian-local-rest-api@^5.3.0 @types/express@^4.17.13` (express types added explicitly, since legacy mode skips peers).
+- **Checks:** installed pins unchanged (obsidian 1.13.1, @codemirror/state 6.5.0, view 6.38.6). Clean `npm ci` from the new lockfile in a scratch dir succeeds without flags. Scratch `import { getAPI } from "obsidian-local-rest-api"` + zod typechecks. Build OK; main.js still 175,342 B (nothing imports yet; re-measure in Task 11). 301 tests pass.
+- **Note:** future `npm install <pkg>` in this repo needs `--legacy-peer-deps` until the obsidian/codemirror pin conflict is resolved (out of scope).

@@ -18,7 +18,7 @@ Conventions:
   - **Verification:** `npm test` and `npm run build` pass on a clean tree. Record the baseline test count.
   - **Estimated Time:** 10 min
 
-- [ ] **Task 1:** Add the dependencies to `package.json`:
+- [x] **Task 1:** Add the dependencies to `package.json`:
   - dependency `zod@~3.25.76`
   - dev dependency `obsidian-local-rest-api@^5.3.0`
 
