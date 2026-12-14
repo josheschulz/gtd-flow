@@ -35,7 +35,7 @@ mcp() {
     -H "Content-Type: application/json" \
     -H "Accept: application/json, text/event-stream" \
     -H "MCP-Protocol-Version: $MCP_VERSION" \
-    -H "Mcp-Method: $method" "${hdr[@]}" \
+    -H "Mcp-Method: $method" ${hdr[@]+"${hdr[@]}"} \
     -d "$(jq -nc --arg m "$method" --argjson p "$params" --arg v "$MCP_VERSION" \
       '{jsonrpc:"2.0", id:1, method:$m, params:($p + {_meta:{"io.modelcontextprotocol/protocolVersion":$v,
         "io.modelcontextprotocol/clientInfo":{name:"gtd-smoke",version:"1.0.0"},

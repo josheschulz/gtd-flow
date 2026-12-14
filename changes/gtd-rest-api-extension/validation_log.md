@@ -92,3 +92,8 @@
 - **Verification:** `tests/apiDocs.test.ts` checks that every operation's tool name and `GET <route>` appear in MANUAL.md (1/1); full suite green.
 - **Changes:** MANUAL gets a new "GTD Flow API (MCP and REST)" section (setup, tool/route table, the query filter table with GTD-default semantics, task fields, errors, state, OpenAPI, smoke script, limitations), plus a TOC link, a "How do I…?" row and a settings-reference row. README gets a feature-highlights bullet.
 - **Self-review fix:** the first draft said on-hold projects show up with `someday: include`; the code (same as `runPerspective`) never includes on-hold projects. Corrected.
+
+## Task 13: Live smoke test (deployed to the Personal Notes vault)
+- **Run 1:** 13 passed / 1 failed. Every REST route returned JSON identical to its MCP tool (projects, projects?status=all, tasks?dueWithin=7, tasks?overdue=true, next-actions, forecast?days=7, project?project=…). 401 without a key, 400 for days=abc, 404 for an unknown project, MCP `isError` for an unknown project. 10 `/gtd/` paths in /openapi.json tagged `x-obsidian-extension: gtd-flow`. `state[gtd-flow]` = `{"indexReady":true,"projects":6,"overdue":1,"dueToday":0,"inbox":0}`.
+- **Failure (script bug, not the API):** macOS `/bin/bash` 3.2 with `set -u` treats an empty array as unbound, so `tools/list` crashed (`hdr[@]: unbound variable`). That left the tool list empty and skipped the optional views.
+- **Fix:** `${hdr[@]+"${hdr[@]}"}`; checked under bash 3.2.57. Waiting on run 2.
