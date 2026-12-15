@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { z } from "zod";
 import { fixtureContext, TODAY } from "./apiFixtures";
-import { OPERATIONS, Operation, OpResult } from "../src/api/operations";
+import { READ_OPERATIONS as OPERATIONS } from "../src/api/operations";
+import type { ReadOperation as Operation, OpResult } from "../src/api/opTypes";
 
 const ctx = fixtureContext();
 const opNamed = (name: string) => OPERATIONS.find((o) => o.name === name)!;

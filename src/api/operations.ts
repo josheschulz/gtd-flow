@@ -1,61 +1,21 @@
-import { z, ZodRawShape } from "zod";
+import { z } from "zod";
 import { inboxGroups, projectNotes, taskContainers } from "../selectors";
 import { addInterval, availableTasks, forecast, isDueForReview } from "../engine";
 import { daysSinceProgress, isStale, stalledState } from "../stalled";
 import { applySavedOrder } from "../ordering";
 import { inFolder } from "../perspectives";
-import { ApiContext } from "./context";
+import { fail, ok, op, Operation, ReadOperation, resolveOrFail, today } from "./opTypes";
+import { WRITE_OPERATIONS } from "./writeOps";
 import { Availability, toProjectSummary, toTaskDto } from "./dto";
-import { groupItems, perspectiveToQuery, queryTasks, resolveProject, TaskQuery } from "./query";
+import { groupItems, perspectiveToQuery, queryTasks, TaskQuery } from "./query";
 import { somedayModeOf } from "../perspectives";
 import { collectDone, DoneQuery, groupDone, rangeLabel, resolveRange } from "../doneQuery";
 import { containerRefSchema, groupSchema, isoDate, projectSummarySchema, taskSchema } from "./schemas";
 
 // The GTD Flow API: one entry per operation. The bridge turns every entry into
 // an MCP tool and a REST route, and the OpenAPI document is generated from the
-// same table, so the transports cannot drift apart.
-
-export interface ApiError {
-  code: 400 | 404 | 409;
-  message: string;
-  candidates?: { name: string; path?: string }[];
-}
-
-export type OpResult<T> = { ok: true; data: T } | { ok: false; error: ApiError };
-
-export interface Operation<I extends ZodRawShape = ZodRawShape, O extends ZodRawShape = ZodRawShape> {
-  name: string; // MCP tool name
-  route: string; // REST path (GET)
-  title: string;
-  description: string;
-  input: I;
-  output: O;
-  run(ctx: ApiContext, args: z.infer<z.ZodObject<I>>): OpResult<z.infer<z.ZodObject<O>>>;
-}
-
-// keeps each entry's input/output types tied to its run() while the table
-// itself stays uniformly typed
-function op<I extends ZodRawShape, O extends ZodRawShape>(o: Operation<I, O>): Operation {
-  return o as unknown as Operation;
-}
-
-const ok = <T>(data: T): OpResult<T> => ({ ok: true, data });
-type Failure = { ok: false; error: ApiError };
-const fail = (code: ApiError["code"], message: string, candidates?: ApiError["candidates"]): Failure => ({
-  ok: false,
-  error: candidates ? { code, message, candidates } : { code, message },
-});
-
-function resolveOrFail(ctx: ApiContext, ref: string) {
-  const r = resolveProject(ctx, ref);
-  if (r.ok) return r;
-  const list = r.candidates.map((c) => `${c.name} (${c.path})`).join(", ");
-  return r.error === "ambiguous"
-    ? fail(409, `"${ref}" matches several projects; pass a path instead: ${list}`, r.candidates)
-    : fail(404, `No project "${ref}".${list ? ` Did you mean: ${list}?` : ""}`, r.candidates);
-}
-
-const today = z.object({ today: isoDate }).shape;
+// same table, so the transports cannot drift apart. Read operations live here,
+// write operations in writeOps.ts.
 
 // --- A1 ---------------------------------------------------------------------
 
@@ -415,7 +375,7 @@ const runPerspectiveOp = op({
     const p = ctx.settings.perspectives.find((x) => x.name.toLowerCase() === want);
     if (!p) {
       return fail(404, `No perspective "${args.name}". Saved perspectives: ${ctx.settings.perspectives.map((x) => x.name).join(", ")}`,
-        ctx.settings.perspectives.map((x) => ({ name: x.name })));
+        { candidates: ctx.settings.perspectives.map((x) => ({ name: x.name })) });
     }
     const avail = new Availability(ctx.today);
     const res = queryTasks(ctx, perspectiveToQuery(p), avail);
@@ -497,7 +457,7 @@ const done = op({
   },
 });
 
-export const OPERATIONS: Operation[] = [
+export const READ_OPERATIONS: ReadOperation[] = [
   listProjects,
   getProject,
   queryTasksOp,
@@ -509,3 +469,5 @@ export const OPERATIONS: Operation[] = [
   runPerspectiveOp,
   done,
 ];
+
+export const OPERATIONS: Operation[] = [...READ_OPERATIONS, ...WRITE_OPERATIONS];

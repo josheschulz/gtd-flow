@@ -1,6 +1,7 @@
 import { TaskState, stateChar } from "./serialize";
 import { nextOccurrenceLine } from "./repeat";
 import { isSystemTag } from "./parser";
+import type { Task } from "./types";
 
 // Surgical edits to a single task line. These preserve the user's own text and
 // marker order (unlike a serialize round-trip, which rebuilds from fields and
@@ -56,6 +57,27 @@ export function withBlockId(raw: string, id: string): string {
 export function triagedLine(raw: string, text: string, link: string): string {
   const indent = raw.match(/^\s*/)?.[0] ?? "";
   return `${indent}- ${text} → ${link}`;
+}
+
+export function genBlockId(): string {
+  return "gtd" + Math.random().toString(36).slice(2, 8);
+}
+
+// The two halves of moving a task line to another note: what the target gains,
+// and what replaces the line in the source (null = the line goes away).
+// `link` builds a link to the moved task's block id; with it, the source keeps
+// a plain bullet pointing at the task instead of losing its context.
+export function moveTaskLines(
+  raw: string,
+  task: Task,
+  link?: (blockId: string) => string
+): { moved: string; source: string | null } {
+  if (!link) return { moved: raw.trim(), source: null };
+  const id = task.blockId ?? genBlockId();
+  return {
+    moved: withBlockId(raw.trim(), id),
+    source: triagedLine(raw, task.inlineText ?? task.text, link(id)), // keep the user's #tags
+  };
 }
 
 // the tags the edit modal appends after the text: the user's own tags travel

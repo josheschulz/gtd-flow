@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { z } from "zod";
 import { fixtureContext, FIXTURE_SETTINGS, TODAY } from "./apiFixtures";
-import { OPERATIONS } from "../src/api/operations";
+import { READ_OPERATIONS as OPERATIONS } from "../src/api/operations";
 import { ApiContext } from "../src/api/context";
 import { availableTasks, forecast, isDueForReview } from "../src/engine";
 import { inboxGroups, projectNotes, taskContainers } from "../src/selectors";

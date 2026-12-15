@@ -57,6 +57,8 @@ GTD for Obsidian: projects with real next-action logic, defer dates, forecast an
 | **See it all on a timeline** | **Timeline** view (Day / Week / Month) |
 | Know if something is overdue | The status-bar badge, and optional system notifications |
 | **Ask Claude (or a script) about my tasks** | Install Local REST API; GTD Flow adds `gtd_*` [MCP tools and REST routes](#gtd-flow-api-mcp-and-rest) |
+| Let Claude change my tasks | Turn on **Allow GTD Flow write API**; see [Writing](#writing) |
+| **Review my projects with Claude** | Install the [review skill](#reviewing-projects-with-claude) |
 
 ## Concepts
 
@@ -310,9 +312,14 @@ limit: 50
 
 ## GTD Flow API (MCP and REST)
 
-With the [Local REST API](https://github.com/coddingtonbear/obsidian-local-rest-api) plugin installed, GTD Flow publishes a **read-only API** over your projects and tasks. AI assistants connected through its MCP server (Claude Desktop, Claude Code, a claude.ai custom connector) get `gtd_*` tools, and scripts get matching `GET /gtd/…` routes. Both return the same JSON, computed by the same rules as the views, so the API's "overdue" is the status-bar badge's number and its forecast is the Forecast view's.
+With the [Local REST API](https://github.com/coddingtonbear/obsidian-local-rest-api) plugin installed, GTD Flow publishes an **API** over your projects and tasks: reading by default, and [writing](#writing) if you allow it. AI assistants connected through its MCP server (Claude Desktop, Claude Code, a claude.ai custom connector) get `gtd_*` tools, and scripts get matching `GET /gtd/…` routes. Both return the same JSON, computed by the same rules as the views, so the API's "overdue" is the status-bar badge's number and its forecast is the Forecast view's.
 
-**Setup:** install and enable Local REST API, then leave **Expose GTD Flow API via Local REST API** on (the default). The tools appear whenever both plugins are enabled. They're registered again automatically when Local REST API reloads, and removed when GTD Flow is disabled or the setting is turned off. Every route needs the Local REST API key (`Authorization: Bearer <key>`), and nothing in the API writes to your notes.
+**Setup:** install and enable Local REST API, then choose what to publish in GTD Flow's settings:
+
+- **Expose GTD Flow read API** (on by default) publishes the tools in the table below. None of them changes a note.
+- **Allow GTD Flow write API** (off by default) adds the [write tools](#writing). It needs the read API, so it's greyed out and has no effect while that is off.
+
+Changes to either take effect at once. The tools are registered again automatically when Local REST API reloads, and removed when GTD Flow is disabled. Every route needs the Local REST API key (`Authorization: Bearer <key>`). The key itself also gives access to Local REST API's own routes, which can edit any file whatever these settings say.
 
 | MCP tool | REST route | What it returns |
 |---|---|---|
@@ -357,20 +364,61 @@ Two details follow GTD Flow's own views exactly:
 
 Every task carries `id` (`path:line`), `text`, `path` (the note the line is in), `line`, `project` (`{name, path, kind: "project"|"inbox"}`), `status` (`todo`, `in-progress`, `done`, `dropped`), `available`, `due`, `dueFromFile`, `overdue`, `defer`, `startTime`, `durationMin`, `repeat`, `flagged`, `important`, `someday`, `tags`, `completedOn`, `cancelledOn` and `reason`. Missing values are `null`, never absent.
 
+### Writing
+
+With **Allow GTD Flow write API** on, six more tools can change your notes. Each writes the same Markdown the matching command or view does.
+
+| MCP tool | REST route | What it does |
+|---|---|---|
+| `gtd_capture_task` | `POST /gtd/tasks/` | Adds a task to the capture note, to a `project`, or next to an existing task: `after` it, or under it as its `parent` |
+| `gtd_set_task_state` | `POST /gtd/task/state/` | `done` (with `✅` and the next `🔁` occurrence), `dropped`, `in-progress` or `todo`, with an optional `reason` |
+| `gtd_update_task` | `PATCH /gtd/task/` | Changes `text`, `due`, `defer`, `startTime`, `durationMin`, `repeat`, `reason`, `flagged`, `someday`, `addTags`, `removeTags`. Fields left out stay; `null` clears |
+| `gtd_move_task` | `POST /gtd/task/move/` | Moves one task line into an active project; `leaveLink` keeps a linked bullet behind, like triage. Subtasks aren't moved along |
+| `gtd_mark_reviewed` | `POST /gtd/project/review/` | Sets `last-reviewed` to today |
+| `gtd_set_project_status` | `POST /gtd/project/status/` | Sets `status` |
+
+Over REST, send the arguments as a JSON object:
+
+```bash
+curl -X POST http://127.0.0.1:27123/gtd/task/state/ \
+  -H "Authorization: Bearer $OBSIDIAN_API_KEY" -H "Content-Type: application/json" \
+  -d '{"task": "GTD/Projects/Kitchen.md:8", "expectText": "Get quotes", "state": "done"}'
+```
+
+**Which task.** `task` is a task's `id` (`path:line`) or `path#^blockId`, and `expectText` is its `text` as you last read it. If that line now holds something else, GTD Flow looks for an open task in the same note with exactly that text. If there is just one, it's used, and `relocatedFrom` says where you thought it was. So ids from one read keep working while earlier writes shift lines. Otherwise you get a `409` and nothing is written: `current` is the text now at that line, and `candidates` lists the tasks when several match.
+
+Completing a `🔁` task puts the next occurrence, with the same text, where the old task was. Don't send the same completion twice: the second would complete the next occurrence.
+
+**What comes back.** Task writes return `task` (as the next read would), `created` (a new `🔁` occurrence), `path`, `line`, `raw` (the Markdown line), `relocatedFrom` and `indexed`. Project writes return `project`, `path` and `indexed`. If GTD Flow hasn't re-read the note within 3 seconds, `indexed` is `false` and `task`/`project` is `null`. The write did succeed, so don't repeat it.
+
+**Limits.** Text must be plain: dates, flags and repeat rules go in their own fields. Tasks can be added or moved only to active projects. Notes GTD Flow doesn't index and `## Archive` sections are never written to. Important, `#sequential` and `#parallel` tags can't be changed, and there are no tools to create, archive or delete, or to change a project's flow or review interval.
+
+### Reviewing projects with Claude
+
+[`skills/gtd-project-review`](skills/gtd-project-review/SKILL.md) is a skill that teaches an agent the review loop: find the projects that need attention, go through them with you one at a time, make the changes you agree to, and mark each one reviewed. Copy the folder to `~/.claude/skills/`:
+
+```bash
+cp -R skills/gtd-project-review ~/.claude/skills/
+```
+
+Then ask something like "let's do my weekly review". With the write API off, it lists the changes for you to make yourself.
+
 ### Errors and status
 
 | Situation | REST | MCP |
 |---|---|---|
-| Bad parameter | `400` | `isError` result |
+| Bad parameter (writes also refuse unknown fields) | `400` | `isError` result |
 | No such project / perspective | `404` (with near matches) | `isError` result |
 | Ambiguous project name | `409` (with candidates) | `isError` result |
+| A write whose task has changed, or whose project isn't active | `409` (see [Writing](#writing)) | `isError` result |
+| A write while the write API is off | `404` | unknown tool |
 | GTD Flow still indexing at startup (waits up to 10 s first) | `503` | `isError` result |
 
 On Local REST API versions with extension state, the authenticated `GET /` also reports `state["gtd-flow"]`: `indexReady`, active `projects`, `overdue`, `dueToday` and `inbox` counts.
 
-The full schema is published in Local REST API's `/openapi.yaml` under the **GTD Flow** tag. `scripts/smoke-api.sh` exercises every route against a running vault (`OBSIDIAN_API_KEY=… scripts/smoke-api.sh`).
+The full schema is published in Local REST API's `/openapi.yaml` under the **GTD Flow** tag. `scripts/smoke-api.sh` exercises every read route against a running vault (`OBSIDIAN_API_KEY=… scripts/smoke-api.sh`). With `--write` it also tries the write tools on two scratch notes in your projects folder, which it deletes afterwards.
 
-**Not included yet:** writing (completing, capturing, rescheduling), archived project notes in `gtd_done`, and the Timeline.
+**Not included yet:** archived project notes in `gtd_done`, and the Timeline.
 
 ## Settings reference
 
@@ -396,7 +444,8 @@ The full schema is published in Local REST API's `/openapi.yaml` under the **GTD
 | Click cycles to-do → in-progress → done | off | First click sets `[/]` |
 | Notify about due tasks | on | System notification for overdue / due today |
 | Status block: include timeline | off | Embed a Gantt in the status block |
-| Expose GTD Flow API via Local REST API | on | Publish the read-only [`gtd_*` tools and `/gtd/` routes](#gtd-flow-api-mcp-and-rest) when Local REST API is installed |
+| Expose GTD Flow read API | on | Publish the [`gtd_*` tools and `/gtd/` routes](#gtd-flow-api-mcp-and-rest) that read, when Local REST API is installed |
+| Allow GTD Flow write API | off | Also publish the ones that [change notes](#writing). Needs the read API |
 | Day starts at / Day ends at | `09:00` / `22:00` | Day-timeline window |
 | Default task duration (minutes) | `30` | Used when a task has no `⏱` |
 | Perspectives | 5 built-ins | The perspective editor |
@@ -432,6 +481,8 @@ src/
   taskWrite.ts       pure: the one place task-line surgery lives
   moveTaskLine.ts    pure: move a task + its subtree past a sibling, within its group
   serialize.ts       pure: task fields → line; duration parsing/formatting
+  taskEdit.ts        pure: edited / new / patched task lines, shared by the modals and the API
+  projectFrontmatter.ts pure: the review and status edits, shared by the UI and the API
   ordering.ts        pure: default sort (overdue→flagged→rest) + manual-order merge
   perspectives.ts    pure: perspective filters + grouping
   repeat.ts          pure: 🔁 rule parsing + next-occurrence line

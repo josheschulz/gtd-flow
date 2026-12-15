@@ -29,8 +29,10 @@ import { registerIntegrations } from "./integrations";
 import { explorerStyles, resolveStyle, applyPill } from "./projectColors";
 import { statusBlockText, upsertStatusBlock } from "./statusBlock";
 import { projectGanttSource } from "./gantt";
-import { GtdApiBridge } from "./api/bridge";
+import { ApiMode, GtdApiBridge } from "./api/bridge";
 import type { ApiContext } from "./api/context";
+import type { WriteContext } from "./api/writeContext";
+import { waitForEvent } from "./ready";
 import { stateCounters } from "./api/state";
 
 export default class GtdFlowPlugin extends Plugin {
@@ -93,7 +95,7 @@ export default class GtdFlowPlugin extends Plugin {
     this.apiBridge?.unregister();
   }
 
-  // The read-only GTD Flow API, published through Local REST API when that
+  // The GTD Flow API, published through Local REST API when that
   // plugin is present. It must be registered again each time the host (re)loads,
   // which it announces with a workspace event; registering also runs here in
   // case the host loaded first.
@@ -101,6 +103,7 @@ export default class GtdFlowPlugin extends Plugin {
     this.apiBridge = new GtdApiBridge({
       getApi: () => getAPI(this.app, this.manifest, 3),
       context: () => this.apiContext(),
+      writer: () => this.apiWriter(),
       ready: this.index.ready,
       state: () => this.apiState,
       log: (message, err) => console.warn(`GTD Flow: ${message}`, err ?? ""),
@@ -115,18 +118,51 @@ export default class GtdFlowPlugin extends Plugin {
     this.registerEvent(
       // not in obsidian's typings: a custom event the Local REST API plugin triggers
       (this.app.workspace as unknown as Events).on("obsidian-local-rest-api:loaded", () => {
-        if (this.settings.exposeApi) this.apiBridge.register();
+        const mode = this.apiMode();
+        if (mode !== "off") this.apiBridge.register(mode);
       })
     );
     this.syncApi();
   }
 
-  // register/unregister to match the setting; a no-op when already in step, so
-  // unrelated settings changes don't churn MCP clients' tool lists
+  // the write API rides on the read API: it needs both settings on
+  private apiMode(): ApiMode {
+    if (!this.settings.exposeApi) return "off";
+    return this.settings.exposeWriteApi ? "read-write" : "read";
+  }
+
+  // publish what the settings allow; a no-op when already in step
   syncApi() {
-    if (!this.apiBridge) return;
-    if (this.settings.exposeApi && !this.apiBridge.registered) this.apiBridge.register();
-    else if (!this.settings.exposeApi && this.apiBridge.registered) this.apiBridge.unregister();
+    this.apiBridge?.sync(this.apiMode());
+  }
+
+  private apiWriter(): WriteContext {
+    const { vault, fileManager } = this.app;
+    return {
+      context: () => this.apiContext(),
+      read: async (path) => {
+        const f = vault.getFileByPath(path);
+        return f ? vault.read(f) : null;
+      },
+      process: async (path, fn) => {
+        const f = vault.getFileByPath(path);
+        return f ? vault.process(f, fn) : null;
+      },
+      processFrontMatter: async (path, fn) => {
+        const f = vault.getFileByPath(path);
+        if (!f) return false;
+        await fileManager.processFrontMatter(f, fn);
+        return true;
+      },
+      captureFile: async () => (await this.ensureCaptureFile()).path,
+      blockLink: (toPath, fromPath, blockId) => {
+        const to = vault.getFileByPath(toPath)!;
+        return fileManager.generateMarkdownLink(to, fromPath, "#^" + blockId, to.basename);
+      },
+      waitUntil: (done, timeoutMs) => waitForEvent(this.index, "changed", done, timeoutMs),
+      insertPosition: this.settings.insertPosition,
+      inferDueFromFileName: this.settings.inferDueFromFileName,
+    };
   }
 
   apiContext(): ApiContext {

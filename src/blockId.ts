@@ -1,10 +1,8 @@
 import { App, TFile } from "obsidian";
 import { Task } from "./types";
 import { parseTaskLine } from "./parser";
+import { genBlockId } from "./taskWrite";
 
-export function genBlockId(): string {
-  return "gtd" + Math.random().toString(36).slice(2, 8);
-}
 
 // ensure a task line carries a ^block-id, returning it; assigns one if missing
 export async function ensureBlockId(app: App, path: string, task: Task): Promise<string | null> {

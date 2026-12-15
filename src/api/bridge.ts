@@ -2,12 +2,14 @@ import { z, ZodTypeAny } from "zod";
 import type { LocalRestApiPublicApi, McpToolResult } from "obsidian-local-rest-api";
 import type { Request, Response } from "express";
 import { ApiContext } from "./context";
-import { ApiError, Operation, OPERATIONS } from "./operations";
+import { OPERATIONS } from "./operations";
+import type { ApiError, Operation } from "./opTypes";
+import type { WriteContext } from "./writeContext";
 import { buildOpenApi } from "./openapi";
 import { Ready } from "../ready";
 
 // Registers the GTD Flow API with Obsidian Local REST API: one MCP tool and one
-// authenticated GET route per operation, plus the OpenAPI description and (on
+// authenticated route per operation the user has allowed, plus the OpenAPI description and (on
 // hosts with extension API v4) a state summary. Obsidian specifics are injected
 // so this file stays testable; main.ts supplies them.
 
@@ -23,11 +25,15 @@ interface StateCapable {
   }): void;
 }
 
+// which operations are published
+export type ApiMode = "off" | "read" | "read-write";
+
 export interface BridgeDeps {
   // a fresh host handle, or undefined when the host isn't installed/loaded;
   // may throw ApiVersionUnsupportedError on an old host
   getApi(): LocalRestApiPublicApi | undefined;
   context(): ApiContext;
+  writer(): WriteContext;
   ready: Ready;
   state(): Record<string, unknown>; // cached counters, cheap to read
   log(message: string, err?: unknown): void;
@@ -50,17 +56,30 @@ type Outcome = { ok: true; data: Record<string, unknown> } | { ok: false; status
 export class GtdApiBridge {
   private api: LocalRestApiPublicApi | undefined;
   private warned = false;
+  private current: ApiMode = "off";
+  private writes: Promise<unknown> = Promise.resolve(); // tail of the write queue
 
   constructor(private deps: BridgeDeps, private ops: Operation[] = OPERATIONS) {}
 
-  get registered(): boolean {
-    return !!this.api;
+  // what is registered now; "off" also when the host isn't there
+  get mode(): ApiMode {
+    return this.current;
+  }
+
+  // Register, re-register or unregister so that `want` is what's published. The
+  // host only tears down a plugin's registrations all at once, so any change of
+  // mode starts over; no change does nothing, so MCP clients' tool lists don't churn.
+  sync(want: ApiMode): void {
+    if (want === this.current) return;
+    if (want === "off") this.unregister();
+    else this.register(want);
   }
 
   // (Re)register everything on a fresh handle. Safe to call any number of times:
-  // at load, on every `obsidian-local-rest-api:loaded`, and when the setting flips.
-  register(): boolean {
+  // at load, on every `obsidian-local-rest-api:loaded`, and when a setting flips.
+  register(mode: Exclude<ApiMode, "off">): boolean {
     this.unregister();
+    const ops = this.ops.filter((o) => o.kind === "read" || mode === "read-write");
     let api: LocalRestApiPublicApi | undefined;
     try {
       api = this.deps.getApi();
@@ -70,19 +89,26 @@ export class GtdApiBridge {
     }
     if (!api) return false; // not installed or not loaded yet; the :loaded event retries
     try {
-      for (const o of this.ops) {
+      for (const o of ops) {
         api.addMcpTool({
           name: o.name,
           title: o.title,
           description: o.description,
           inputSchema: o.input,
           outputSchema: o.output,
-          annotations: { title: o.title, readOnlyHint: true, openWorldHint: false },
+          annotations:
+            o.kind === "read"
+              ? { title: o.title, readOnlyHint: true, openWorldHint: false }
+              : { title: o.title, readOnlyHint: false, destructiveHint: o.destructive, openWorldHint: false },
           callback: (args) => this.mcpCall(o, args),
         });
-        api.addRoute(o.route).get((req: Request, res: Response) => void this.restCall(o, req, res));
+        const handler = (req: Request, res: Response) => void this.restCall(o, req, res);
+        const route = api.addRoute(o.route);
+        if (o.method === "GET") route.get(handler);
+        else if (o.method === "POST") route.post(handler);
+        else route.patch(handler);
       }
-      api.addOpenApiDescription(buildOpenApi(this.ops));
+      api.addOpenApiDescription(buildOpenApi(ops));
       if (api.apiVersion >= 4 && typeof (api as unknown as StateCapable).addState === "function") {
         (api as unknown as StateCapable).addState({
           description: "GTD Flow index status and headline counts.",
@@ -96,6 +122,7 @@ export class GtdApiBridge {
       return false;
     }
     this.api = api;
+    this.current = mode;
     this.warned = false;
     return true;
   }
@@ -103,6 +130,7 @@ export class GtdApiBridge {
   unregister(): void {
     const api = this.api;
     this.api = undefined;
+    this.current = "off";
     if (!api) return;
     try {
       api.unregister();
@@ -116,15 +144,24 @@ export class GtdApiBridge {
     if (!(await this.deps.ready.wait(READY_TIMEOUT_MS))) {
       return { ok: false, status: 503, error: { message: "GTD Flow is still indexing the vault; try again shortly." } };
     }
-    const parsed = z.object(o.input).safeParse(raw);
+    // a misspelt field on a write must not be quietly ignored
+    const shape = z.object(o.input);
+    const parsed = (o.kind === "write" ? shape.strict() : shape).safeParse(raw);
     if (!parsed.success) {
       const message = parsed.error.issues.map((i) => `${i.path.join(".") || "arguments"}: ${i.message}`).join("; ");
       return { ok: false, status: 400, error: { message } };
     }
-    const r = o.run(this.deps.context(), parsed.data);
+    const r = o.kind === "read" ? o.run(this.deps.context(), parsed.data) : await this.enqueue(() => o.run(this.deps.writer(), parsed.data));
     if (r.ok) return { ok: true, data: r.data as Record<string, unknown> };
     const { code, ...error } = r.error;
     return { ok: false, status: code, error };
+  }
+
+  // writes run one at a time, so two calls can't interleave on a note
+  private enqueue<T>(job: () => Promise<T>): Promise<T> {
+    const result = this.writes.then(job);
+    this.writes = result.catch(() => undefined);
+    return result;
   }
 
   async mcpCall(o: Operation, args: Record<string, unknown>): Promise<McpToolResult> {
@@ -140,7 +177,13 @@ export class GtdApiBridge {
 
   async restCall(o: Operation, req: Request, res: Response): Promise<void> {
     try {
-      const r = await this.execute(o, coerceQuery(o, req.query as Record<string, unknown>));
+      const query = () => coerceQuery(o, req.query as Record<string, unknown>);
+      const body = o.kind === "write" ? jsonBody(req.body) : null;
+      if (body === "invalid") {
+        res.status(400).json({ message: "The request body must be a JSON object" });
+        return;
+      }
+      const r = await this.execute(o, body ?? query());
       if (r.ok) res.status(200).json(r.data);
       else res.status(r.status).json(r.error);
     } catch (e) {
@@ -154,6 +197,25 @@ export class GtdApiBridge {
     this.warned = true;
     this.deps.log(message, err);
   }
+}
+
+// A write's arguments: the host hands over parsed JSON for application/json, and
+// text or bytes for anything else (curl -d without a content type, for one).
+// null when there is no body, in which case the query string is used.
+export function jsonBody(body: unknown): Record<string, unknown> | "invalid" | null {
+  let v = body;
+  if (ArrayBuffer.isView(v)) v = new TextDecoder().decode(v);
+  if (typeof v === "string") {
+    if (!v.trim()) return null;
+    try {
+      v = JSON.parse(v);
+    } catch {
+      return "invalid";
+    }
+  }
+  if (v === undefined) return null;
+  if (v === null || typeof v !== "object" || Array.isArray(v)) return "invalid";
+  return Object.keys(v).length ? (v as Record<string, unknown>) : null;
 }
 
 function baseType(t: ZodTypeAny): string {

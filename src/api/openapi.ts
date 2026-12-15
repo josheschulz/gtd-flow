@@ -1,6 +1,6 @@
 import { z, ZodTypeAny } from "zod";
 import type { OpenApiDescription } from "obsidian-local-rest-api";
-import { Operation } from "./operations";
+import type { Operation } from "./opTypes";
 import { projectSummarySchema, taskSchema } from "./schemas";
 
 // The OpenAPI description the bridge hands to addOpenApiDescription, generated
@@ -74,8 +74,14 @@ const errorSchema = {
     message: { type: "string" },
     candidates: {
       type: "array",
-      items: { type: "object", properties: { name: { type: "string" }, path: { type: "string" } }, required: ["name"] },
+      items: {
+        type: "object",
+        properties: { name: { type: "string" }, path: { type: "string" }, id: { type: "string", description: "task id, when the candidate is a task" } },
+        required: ["name"],
+      },
     },
+    current: { type: "string", nullable: true, description: "write conflicts: the text of the task now at the line that was addressed" },
+    created: { oneOf: [ref("GtdTask"), { type: "null" }], description: "a move that reached the target note but could not remove the original" },
   },
   required: ["message"],
 };
@@ -93,6 +99,7 @@ export function buildOpenApi(ops: Operation[]): OpenApiDescription {
       const { description, ...rest } = schema as Json & { description?: string };
       return { name, in: "query", required: !(s as ZodTypeAny).isOptional(), ...(description ? { description } : {}), schema: rest };
     });
+    const write = o.kind === "write";
     const responses: Json = {
       "200": { description: "OK", content: { "application/json": { schema: toJsonSchema(z.object(o.output)) } } },
       "400": errorResponse("Invalid parameter"),
@@ -102,11 +109,24 @@ export function buildOpenApi(ops: Operation[]): OpenApiDescription {
     if ("project" in o.input || "name" in o.input) {
       responses["404"] = errorResponse("No such project or perspective (candidates lists near matches)");
     }
-    if ("project" in o.input) {
+    if (write) {
+      responses["404"] ??= errorResponse("No such project or note (candidates lists near matches)");
+      responses["409"] = errorResponse(
+        "Nothing was changed: the task is no longer as expected (current), or a project or task is ambiguous (candidates) or not in a state that allows this. If created is set, a move added the task but left the original."
+      );
+    } else if ("project" in o.input) {
       responses["409"] = errorResponse("Project name is ambiguous (candidates lists the matches)");
     }
+    const common = { tags: [TAG], operationId: o.name, summary: o.title, responses };
     paths[o.route] = {
-      get: { tags: [TAG], operationId: o.name, summary: o.title, description: o.description, parameters, responses },
+      ...paths[o.route], // a read and a write can share a path
+      [o.method.toLowerCase()]: write
+        ? {
+            ...common,
+            description: `${o.description}\n\nAvailable only while "Allow GTD Flow write API" is on in GTD Flow's settings.`,
+            requestBody: { required: true, content: { "application/json": { schema: { ...toJsonSchema(z.object(o.input)), additionalProperties: false } } } },
+          }
+        : { ...common, description: o.description, parameters },
     };
   }
   return {
@@ -118,6 +138,6 @@ export function buildOpenApi(ops: Operation[]): OpenApiDescription {
         GtdError: errorSchema,
       },
     },
-    tags: [{ name: TAG, description: "Read-only access to GTD Flow projects, tasks and views." }],
+    tags: [{ name: TAG, description: ops.some((o) => o.kind === "write") ? "GTD Flow projects, tasks and views, and changes to them." : "Read-only access to GTD Flow projects, tasks and views." }],
   };
 }

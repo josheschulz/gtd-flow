@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { fixtureContext } from "./apiFixtures";
 import { stateCounters } from "../src/api/state";
-import { OPERATIONS } from "../src/api/operations";
+import { READ_OPERATIONS as OPERATIONS } from "../src/api/operations";
 
 describe("stateCounters", () => {
   it("summarizes the index consistently with the operations", () => {

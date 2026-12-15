@@ -10,6 +10,15 @@ import type { GtdSettings } from "./settingsData";
 export type { GtdSettings } from "./settingsData";
 export { DEFAULT_SETTINGS } from "./settingsData";
 
+const READ_API = {
+  name: "Expose GTD Flow read API",
+  desc: "Publish GTD Flow tools (gtd_*) and /gtd/ routes through the Local REST API plugin, so MCP clients such as Claude can see projects, tasks, next actions and the forecast. Requires Local REST API.",
+};
+const WRITE_API = {
+  name: "Allow GTD Flow write API",
+  desc: "Also let those clients change your notes: capture, complete, edit and move tasks, and set a project's status or mark it reviewed. Off by default. Needs the read API above to be on.",
+};
+
 export class GtdSettingTab extends PluginSettingTab {
   constructor(app: App, private plugin: GtdFlowPlugin) {
     super(app, plugin);
@@ -59,7 +68,8 @@ export class GtdSettingTab extends PluginSettingTab {
       { name: "Click cycles to-do → in-progress → done", desc: "With this on, the first checkbox click marks a task in-progress [/]; the next completes it. Requires checkbox handling above.", control: { type: "toggle", key: "clickCycles" } },
       { name: "Notify about due tasks", desc: "System notification for overdue / due-today tasks while Obsidian is open.", control: { type: "toggle", key: "dueNotifications" } },
       { name: "Status block: include timeline", desc: "Add a per-project Mermaid gantt inside the project status block.", control: { type: "toggle", key: "statusBlockChart" } },
-      { name: "Expose GTD Flow API via Local REST API", desc: "Publish read-only GTD Flow tools (gtd_*) and /gtd/ routes through the Local REST API plugin, so MCP clients such as Claude can see projects, tasks, next actions and the forecast. Requires Local REST API.", control: { type: "toggle", key: "exposeApi" } },
+      { name: READ_API.name, desc: READ_API.desc, control: { type: "toggle", key: "exposeApi" } },
+      { name: WRITE_API.name, desc: WRITE_API.desc, control: { type: "toggle", key: "exposeWriteApi", disabled: () => !p.settings.exposeApi } },
       {
         name: "Insert captured/moved tasks at",
         desc: "Where new task lines land in a project note (always above ## Archive).",
@@ -124,6 +134,7 @@ export class GtdSettingTab extends PluginSettingTab {
     s[key] = value;
     await this.plugin.saveSettings();
     if (key === "inboxScope") this.refresh(); // show/hide the mode's own settings
+    if (key === "exposeApi") this.refresh(); // the write toggle follows the read toggle
   }
 
   // `want`, suffixed until it collides with no perspective other than `self`
@@ -434,14 +445,26 @@ export class GtdSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName("Expose GTD Flow API via Local REST API")
-      .setDesc("Publish read-only GTD Flow tools (gtd_*) and /gtd/ routes through the Local REST API plugin, so MCP clients such as Claude can see projects, tasks, next actions and the forecast. Requires Local REST API.")
+      .setName(READ_API.name)
+      .setDesc(READ_API.desc)
       .addToggle((t) =>
         t.setValue(this.plugin.settings.exposeApi).onChange(async (v) => {
           this.plugin.settings.exposeApi = v;
+          writeApi.setDisabled(!v);
           await this.plugin.saveSettings();
         })
       );
+
+    const writeApi = new Setting(containerEl)
+      .setName(WRITE_API.name)
+      .setDesc(WRITE_API.desc)
+      .addToggle((t) =>
+        t.setValue(this.plugin.settings.exposeWriteApi).onChange(async (v) => {
+          this.plugin.settings.exposeWriteApi = v;
+          await this.plugin.saveSettings();
+        })
+      )
+      .setDisabled(!this.plugin.settings.exposeApi);
 
     new Setting(containerEl)
       .setName("Day starts at")
