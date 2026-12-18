@@ -1,6 +1,7 @@
 import { App, Modal, Notice, Setting } from "obsidian";
 import type GtdFlowPlugin from "./main";
 import { projectNotes } from "./selectors";
+import { newTaskLine } from "./taskEdit";
 
 // target value for the default capture note (daily note or inbox); its path
 // is only resolved on submit, since the daily note may not exist yet
@@ -61,9 +62,7 @@ export class CaptureModal extends Modal {
       new Notice("Task text is empty");
       return;
     }
-    let line = `- [ ] ${text}`;
-    if (this.defer) line += ` 🛫 ${this.defer}`;
-    if (this.due) line += ` 📅 ${this.due}`;
+    const line = newTaskLine({ text, defer: this.defer || undefined, due: this.due || undefined });
 
     // only the capture note is auto-created; projects must already exist
     const file =

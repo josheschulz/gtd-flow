@@ -1,5 +1,6 @@
 import { App, Modal, Setting, TFile } from "obsidian";
 import { Project, ProjectStatus, ProjectFlow } from "./types";
+import { setProjectStatusFm } from "./projectFrontmatter";
 
 export class ProjectPropertiesModal extends Modal {
   private status: ProjectStatus;
@@ -81,7 +82,7 @@ export class ProjectPropertiesModal extends Modal {
     if (!(file instanceof TFile)) return;
     await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
       fm["type"] = "project";
-      fm["status"] = this.status;
+      setProjectStatusFm(fm, this.status);
       fm["flow"] = this.flow;
       fm["review-interval"] = this.reviewInterval || null;
       fm["last-reviewed"] = this.lastReviewed || null;

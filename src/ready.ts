@@ -28,3 +28,26 @@ export class Ready {
     }
   }
 }
+
+// the part of Obsidian's Events that waiting needs
+interface Emitter<R> {
+  on(name: string, callback: () => void): R;
+  offref(ref: R): void;
+}
+
+// Resolves true as soon as `done` holds, checking now and after each event;
+// false if the timeout elapses first.
+export function waitForEvent<R>(source: Emitter<R>, name: string, done: () => boolean, timeoutMs: number): Promise<boolean> {
+  if (done()) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const finish = (result: boolean) => {
+      clearTimeout(timer);
+      source.offref(ref);
+      resolve(result);
+    };
+    const ref = source.on(name, () => {
+      if (done()) finish(true);
+    });
+    const timer = setTimeout(() => finish(false), timeoutMs);
+  });
+}

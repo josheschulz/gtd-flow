@@ -2,8 +2,7 @@ import { App, FuzzySuggestModal, Notice, TFile } from "obsidian";
 import { Project, Task } from "./types";
 import { parseTaskLine } from "./parser";
 import { insertTaskLine, InsertPosition } from "./insertLine";
-import { genBlockId } from "./blockId";
-import { triagedLine, withBlockId } from "./taskWrite";
+import { moveTaskLines } from "./taskWrite";
 
 // Append to target first, then remove from source: a duplicate beats a lost task.
 // With leaveLink the source line becomes a plain bullet linking to the moved
@@ -29,8 +28,8 @@ export async function moveTask(
     return false;
   }
 
-  const id = current.blockId ?? genBlockId();
-  const moved = leaveLink ? withBlockId(raw.trim(), id) : raw.trim();
+  const link = (id: string) => app.fileManager.generateMarkdownLink(to, fromPath, "#^" + id, to.basename);
+  const { moved, source } = moveTaskLines(raw, current, leaveLink ? link : undefined);
   await app.vault.process(to, (c) => insertTaskLine(c, moved, pos));
   await app.vault.process(from, (c) => {
     const ls = c.split("\n");
@@ -38,12 +37,8 @@ export async function moveTask(
       new Notice("Source changed during move — check for a duplicate");
       return c;
     }
-    if (leaveLink) {
-      const link = app.fileManager.generateMarkdownLink(to, fromPath, "#^" + id, to.basename);
-      ls[task.line] = triagedLine(raw, current.inlineText ?? current.text, link); // keep the user's #tags
-    } else {
-      ls.splice(task.line, 1);
-    }
+    if (source !== null) ls[task.line] = source;
+    else ls.splice(task.line, 1);
     return ls.join("\n");
   });
   return true;

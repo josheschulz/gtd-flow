@@ -7,6 +7,7 @@ import { Project } from "./types";
 import { projectNotes } from "./selectors";
 import { openTaskLine } from "./taskRow";
 import { stalledState } from "./stalled";
+import { markReviewedFm } from "./projectFrontmatter";
 
 export const REVIEW_VIEW = "gtd-review";
 
@@ -85,7 +86,7 @@ export class ReviewView extends ItemView {
     const file = this.app.vault.getFileByPath(p.path);
     if (!(file instanceof TFile)) return;
     await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
-      fm["last-reviewed"] = todayISO();
+      markReviewedFm(fm, todayISO());
     });
   }
 }

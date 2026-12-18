@@ -7,7 +7,7 @@ describe("API documentation", () => {
   it("MANUAL documents every operation's tool and route", () => {
     for (const o of OPERATIONS) {
       expect(manual, o.name).toContain("`" + o.name + "`");
-      expect(manual, o.route).toContain("GET " + o.route);
+      expect(manual, o.route).toContain(`${o.method} ${o.route}`);
     }
   });
 });

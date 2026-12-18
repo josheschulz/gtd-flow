@@ -2,8 +2,8 @@ import { App, Modal, Notice, Setting, TFile } from "obsidian";
 import type GtdFlowPlugin from "./main";
 import { Task } from "./types";
 import { parseTaskLine } from "./parser";
-import { editedSystemTags } from "./taskWrite";
-import { serializeTask, formatDuration, parseDuration, stateOf, TaskState } from "./serialize";
+import { editedTaskLine } from "./taskEdit";
+import { formatDuration, parseDuration, stateOf, TaskState } from "./serialize";
 import { todayISO } from "./dates";
 
 export class EditTaskModal extends Modal {
@@ -98,26 +98,24 @@ export class EditTaskModal extends Modal {
       new Notice("Duration must look like 30m, 2h or 1h30m");
       return;
     }
-    const flagTag = this.plugin.settings.flagTag;
-    const somedayTag = this.plugin.settings.somedayTag;
-    const tags = editedSystemTags(this.task.tags, { tag: flagTag, on: this.flagged }, { tag: somedayTag, on: this.someday });
-
-    const newLine = serializeTask({
-      indent: this.task.indent,
-      done: this.state === "done" || this.state === "dropped",
-      dropped: this.state === "dropped",
-      inProgress: this.state === "in-progress",
-      completedOn: this.state === "done" ? this.task.completedOn ?? todayISO() : undefined,
-      cancelledOn: this.state === "dropped" ? this.task.cancelledOn ?? todayISO() : undefined,
-      text,
-      tags,
-      repeat: this.repeat.trim() || undefined,
-      defer: this.defer || undefined,
-      due: this.due || undefined,
-      durationMin: this.duration.trim() ? parseDuration(this.duration) : undefined,
-      startTime: this.startTime || undefined,
-      reason: this.reason.trim() || undefined,
-    });
+    const { flagTag, somedayTag } = this.plugin.settings;
+    const newLine = editedTaskLine(
+      this.task,
+      {
+        text,
+        state: this.state,
+        repeat: this.repeat.trim() || undefined,
+        defer: this.defer || undefined,
+        due: this.due || undefined,
+        durationMin: this.duration.trim() ? parseDuration(this.duration) : undefined,
+        startTime: this.startTime || undefined,
+        reason: this.reason.trim() || undefined,
+        flagged: this.flagged,
+        someday: this.someday,
+      },
+      { flagTag, somedayTag },
+      todayISO()
+    );
 
     const file = this.app.vault.getFileByPath(this.path);
     if (!(file instanceof TFile)) return;

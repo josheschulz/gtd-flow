@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { z } from "zod";
 import { buildOpenApi, toJsonSchema } from "../src/api/openapi";
-import { OPERATIONS } from "../src/api/operations";
+import { OPERATIONS, READ_OPERATIONS } from "../src/api/operations";
+import { WRITE_OPERATIONS } from "../src/api/writeOps";
 
 const doc = buildOpenApi(OPERATIONS) as any;
 
@@ -17,17 +18,35 @@ function refs(node: unknown, out: string[] = []): string[] {
 }
 
 describe("OpenAPI description", () => {
-  it("has a GET path item for every operation, all under /gtd/", () => {
-    expect(Object.keys(doc.paths).sort()).toEqual(OPERATIONS.map((o) => o.route).sort());
-    for (const [path, item] of Object.entries<any>(doc.paths)) {
-      expect(path.startsWith("/gtd/")).toBe(true);
-      expect(item.get.tags).toEqual(["GTD Flow"]);
-      expect(item.get.responses["200"]).toBeDefined();
+  it("has an entry for every operation under its method, all under /gtd/", () => {
+    const entries = Object.entries<any>(doc.paths).flatMap(([path, item]) => Object.keys(item).map((m) => `${m.toUpperCase()} ${path}`));
+    expect(entries.sort()).toEqual(OPERATIONS.map((o) => `${o.method} ${o.route}`).sort());
+    for (const o of OPERATIONS) {
+      expect(o.route.startsWith("/gtd/")).toBe(true);
+      const entry = doc.paths[o.route][o.method.toLowerCase()];
+      expect(entry.operationId).toBe(o.name);
+      expect(entry.tags).toEqual(["GTD Flow"]);
+      expect(entry.responses["200"]).toBeDefined();
     }
   });
 
+  it("documents a write's input as a JSON body, with its conflicts", () => {
+    for (const o of WRITE_OPERATIONS) {
+      const entry = doc.paths[o.route][o.method.toLowerCase()];
+      expect(Object.keys(entry.requestBody.content["application/json"].schema.properties)).toEqual(Object.keys(o.input));
+      expect(entry.parameters).toBeUndefined();
+      expect(entry.responses["409"]).toBeDefined();
+    }
+    expect(doc.paths["/gtd/task/"].patch.requestBody.content["application/json"].schema.required).toEqual(["task", "expectText"]);
+  });
+
+  it("leaves writes out when only reads are published", () => {
+    const readOnly = buildOpenApi(READ_OPERATIONS) as any;
+    for (const item of Object.values<any>(readOnly.paths)) expect(Object.keys(item)).toEqual(["get"]);
+  });
+
   it("documents every input as a query parameter", () => {
-    for (const o of OPERATIONS) {
+    for (const o of READ_OPERATIONS) {
       const params = doc.paths[o.route].get.parameters.map((p: any) => p.name);
       expect(params).toEqual(Object.keys(o.input));
     }
